@@ -1,14 +1,14 @@
 {
-  "etag": "\"261b34-6579220894254\"",
-  "lastModified": "Mon, 27 Jul 2026 06:49:42 GMT",
-  "syncedAt": "2026-10-04T12:33:50.504Z",
+  "etag": "\"2624af-660b1f615aafc\"",
+  "lastModified": "Fri, 20 Nov 2026 09:35:14 GMT",
+  "syncedAt": "2026-12-01T20:15:37.119Z",
   "source": "https://gtfs.transjakarta.co.id/files/file_gtfs.zip",
   "counts": {
-    "routes": 240,
-    "trips": 700,
-    "stops": 8091,
-    "stations": 6437,
-    "shapePoints": 242485,
-    "stopTimes": 26427
+    "routes": 241,
+    "trips": 694,
+    "stops": 8149,
+    "stations": 6486,
+    "shapePoints": 244416,
+    "stopTimes": 25715
   }
 }
