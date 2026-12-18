@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { LiveHub, type TransportEvents } from "./hub";
 import { createLiveServer } from "./http";
+import { TRANSJAKARTA_MQTT_URL } from "./mqtt-subscriber";
 
 const routes = new Map([
   ["1", "1"],
@@ -193,6 +194,96 @@ test("HTTP viewport subscription streams several routes without leaking vehicles
     hub.stop();
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("the live transport targets the current broker endpoint", () => {
+  assert.equal(TRANSJAKARTA_MQTT_URL, "mqtts://mqtt.transjakarta.co.id:8883");
+});
+
+test("an upstream failure keeps its reason and delivery age so a dead feed cannot look healthy", async () => {
+  let clock = 1_800_000_000_000;
+  const logs: Record<string, unknown>[] = [];
+  const events: TransportEvents[] = [];
+  const hub = new LiveHub(
+    routes,
+    (e) => {
+      events.push(e);
+      return { stop() {} };
+    },
+    {
+      retryMs: 1,
+      random: () => 0,
+      now: () => clock,
+      log: (entry) => logs.push(entry),
+    },
+  );
+  const release = hub.acquire();
+  events[0].failed("ENOTFOUND: mqtt.tj.co.id");
+  assert.deepEqual(hub.health(), {
+    status: "reconnecting",
+    lastMessageAt: null,
+    lastMessageAgeMs: null,
+    lastFailure: { reason: "ENOTFOUND: mqtt.tj.co.id", at: clock },
+  });
+  assert.equal(logs[0].event, "live_upstream_failure");
+  assert.equal(logs[0].reason, "ENOTFOUND: mqtt.tj.co.id");
+  assert.equal(logs[0].attempt, 1);
+  await sleep(10);
+  events[1].ready();
+  assert.ok(logs.some((entry) => entry.event === "live_upstream_ready"));
+  events[1].message(payload, false);
+  assert.equal(hub.status, "live");
+  assert.equal(hub.lastMessageAt, payload.timestamp);
+  clock += 5_000;
+  assert.equal(hub.health().lastMessageAgeMs, 5_000);
+  assert.equal(hub.health().lastFailure?.reason, "ENOTFOUND: mqtt.tj.co.id");
+  release();
+  hub.stop();
+});
+
+test("HTTP health stays cheap when idle but reports status and staleness once viewers connect", async () => {
+  const hub = new LiveHub(
+    routes,
+    (e) => {
+      queueMicrotask(() => e.failed("ECONNREFUSED: 8883"));
+      return { stop() {} };
+    },
+    { retryMs: 60_000, random: () => 0, now: () => 1_800_000_000_000 },
+  );
+  const server = createLiveServer(hub, { enabled: true });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    const idle = (await (await fetch(`${base}/live/health`)).json()) as Record<
+      string,
+      unknown
+    >;
+    assert.equal(idle.enabled, true);
+    assert.equal(idle.clients, 0);
+    assert.equal(idle.status, "disconnected");
+    assert.equal(idle.lastMessageAt, null);
+    assert.equal(idle.lastMessageAgeMs, null);
+    assert.equal(idle.lastFailure, null);
+    assert.equal(hub.clientCount, 0);
+    const release = hub.acquire();
+    await sleep(10);
+    const failed = (await (
+      await fetch(`${base}/live/health`)
+    ).json()) as Record<string, unknown>;
+    assert.equal(failed.clients, 1);
+    assert.equal(failed.status, "reconnecting");
+    assert.deepEqual(failed.lastFailure, {
+      reason: "ECONNREFUSED: 8883",
+      at: 1_800_000_000_000,
+    });
+    release();
+    hub.stop();
+  } finally {
+    hub.stop();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 

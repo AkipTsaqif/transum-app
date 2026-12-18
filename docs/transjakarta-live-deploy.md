@@ -181,9 +181,10 @@ docker compose -f docker-compose.live.yml restart
   loop; the reason is in the logs, not in `/live/health`.
 - `mem_limit: 256m` plus `read_only` and `no-new-privileges` bound the damage
   from a stuck feed.
-- The health check reports `/live/health` only: it proves the process answers
-  and is enabled, **not** that the upstream feed is delivering. Watch the
-  snapshot `status` for that.
+- The health check answers `/live/health` only, so the container stays
+  `healthy` on process liveness alone: read `status`, `lastMessageAgeMs` and
+  `lastFailure` in that body to tell whether the upstream feed is actually
+  delivering. Watch the snapshot `status` for the same thing in a stream.
 - To update: `git pull`, then `docker compose -f docker-compose.live.yml up -d --build`.
 
 ## Access and licence

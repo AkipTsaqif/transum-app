@@ -14,7 +14,18 @@ export interface LiveTransport {
 export interface TransportEvents {
   ready(): void;
   message(payload: unknown, retained: boolean): void;
-  failed(): void;
+  /** Optional short failure reason (error code or message, no payload). */
+  failed(reason?: string): void;
+}
+export interface LiveFailure {
+  reason: string;
+  at: number;
+}
+export interface LiveHealth {
+  status: LiveStatus;
+  lastMessageAt: number | null;
+  lastMessageAgeMs: number | null;
+  lastFailure: LiveFailure | null;
 }
 export type ConnectLive = (events: TransportEvents) => LiveTransport;
 
@@ -26,7 +37,9 @@ export class LiveHub {
   private idle: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
   private attempt = 0;
-  private status: LiveStatus = "disconnected";
+  private state: LiveStatus = "disconnected";
+  private lastMessage: number | null = null;
+  private lastFailureInfo: LiveFailure | null = null;
   private store: LiveVehicleStore;
   constructor(
     readonly routes: ReadonlyMap<string, string>,
@@ -37,12 +50,33 @@ export class LiveHub {
       retryMs?: number;
       random?: () => number;
       styles?: ReadonlyMap<string, LiveRouteStyle>;
+      /** Receives structured sidecar events; tests leave it unset. */
+      log?: (entry: Record<string, unknown>) => void;
     } = {},
   ) {
     this.store = new LiveVehicleStore(routes, undefined, options.styles);
   }
   get clientCount() {
     return this.viewers;
+  }
+  get status(): LiveStatus {
+    return this.state;
+  }
+  get lastMessageAt() {
+    return this.lastMessage;
+  }
+  get lastFailure() {
+    return this.lastFailureInfo;
+  }
+  /** Delivery evidence, so a dead upstream cannot look healthy. */
+  health(): LiveHealth {
+    const last = this.lastMessage;
+    return {
+      status: this.state,
+      lastMessageAt: last,
+      lastMessageAgeMs: last === null ? null : Math.max(0, this.now() - last),
+      lastFailure: this.lastFailureInfo,
+    };
   }
   private now() {
     return (this.options.now ?? Date.now)();
@@ -74,38 +108,46 @@ export class LiveHub {
       routeId: filter.routeId,
       scopeKey: liveScopeQuery(filter),
       serverTime: now,
-      status: this.status,
+      status: this.state,
       vehicles: this.store.snapshot(filter, now),
     };
   }
   private start() {
     const gen = ++this.generation;
-    this.status = this.attempt ? "reconnecting" : "connecting";
+    this.state = this.attempt ? "reconnecting" : "connecting";
     // Connectors must report asynchronously, as MQTT.js does.
     try {
       this.transport = this.connect({
         ready: () => {
-          if (gen === this.generation) {
-            this.status = "live";
-            this.attempt = 0;
-          }
+          if (gen !== this.generation) return;
+          this.state = "live";
+          this.attempt = 0;
+          this.options.log?.({ event: "live_upstream_ready" });
         },
         message: (p, retained) => {
-          if (gen === this.generation && this.status === "live")
-            this.store.ingest(p, this.now(), retained);
+          if (gen !== this.generation || this.state !== "live") return;
+          const now = this.now();
+          this.lastMessage = now;
+          this.store.ingest(p, now, retained);
         },
-        failed: () => this.failed(gen),
+        failed: (reason) => this.failed(gen, reason),
       });
-    } catch {
-      this.failed(gen);
+    } catch (error) {
+      this.failed(
+        gen,
+        error instanceof Error
+          ? error.message.slice(0, 200)
+          : "connector-threw",
+      );
     }
   }
-  private failed(gen: number) {
+  private failed(gen: number, reason = "upstream-failed") {
     if (gen !== this.generation) return;
     ++this.generation;
     this.transport?.stop();
     this.transport = null;
-    this.status = "reconnecting";
+    this.state = "reconnecting";
+    this.lastFailureInfo = { reason, at: this.now() };
     if (!this.viewers) {
       this.stop();
       return;
@@ -113,13 +155,17 @@ export class LiveHub {
     const base = this.options.retryMs ?? 1000;
     const delay = Math.min(30_000, base * 2 ** Math.min(this.attempt++, 5));
     const jitter = 0.8 + (this.options.random ?? Math.random)() * 0.4;
-    this.retry = setTimeout(
-      () => {
-        this.retry = null;
-        if (this.viewers) this.start();
-      },
-      Math.min(30_000, delay * jitter),
-    );
+    const wait = Math.min(30_000, delay * jitter);
+    this.options.log?.({
+      event: "live_upstream_failure",
+      reason,
+      attempt: this.attempt,
+      retryMs: Math.round(wait),
+    });
+    this.retry = setTimeout(() => {
+      this.retry = null;
+      if (this.viewers) this.start();
+    }, wait);
   }
   stop() {
     ++this.generation;
@@ -128,7 +174,8 @@ export class LiveHub {
     this.idle = this.retry = null;
     this.transport?.stop();
     this.transport = null;
-    this.status = "disconnected";
+    this.state = "disconnected";
+    this.lastMessage = null;
     this.store.clear();
   }
 }

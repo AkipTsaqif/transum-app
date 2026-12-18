@@ -26,7 +26,10 @@ async function main() {
       { shortName: r.route_short_name, color: r.route_color },
     ]),
   );
-  const hub = new LiveHub(routes, connectTransjakarta, { styles });
+  const hub = new LiveHub(routes, connectTransjakarta, {
+    styles,
+    log: (entry) => console.log(JSON.stringify(entry)),
+  });
   // Validated before listening: a missing origin would otherwise accept every
   // site, and a trailing-slash origin would 403 for reasons the log hides.
   const { enabled, allowedOrigin, host, port } = liveConfig(process.env);

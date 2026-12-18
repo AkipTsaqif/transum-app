@@ -40,6 +40,7 @@ export function createLiveServer(
         JSON.stringify({
           enabled: options.enabled,
           clients: hub.clientCount,
+          ...hub.health(),
         }),
       );
       return;

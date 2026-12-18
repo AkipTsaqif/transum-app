@@ -16,7 +16,7 @@ On `feat/transjakarta-live`, not main. The user approved a validation spike foll
 ## Decisions
 - One standalone Node sidecar using MQTT.js. First viewer starts one subscriber; idle shutdown closes it. Not a Next route singleton and no change to static API caching.
 - Public-facing route-filtered SSE at `/live/vehicles?route=<GTFS id>`, behind a same-origin VPS reverse proxy. Local development can configure an explicit origin. Only known GTFS routes accepted, no unfiltered stream.
-- Upstream `wss://mqtt.tj.co.id:8084/mqtt`, MQTT 3.1.1, `mqttjs_` unique IDs, `/mobile_armada/#`, QoS0, no tokens or credentials. Bounded exponential retry and per-process connection sharing.
+- Upstream `mqtts://mqtt.transjakarta.co.id:8883`, MQTT 3.1.1, `mqttjs_` unique IDs, `/mobile_armada/#`, QoS0, no tokens or credentials. Verified 2026-12-18 after the old host `wss://mqtt.tj.co.id:8084/mqtt` stopped resolving (NXDOMAIN). Bounded exponential retry and per-process connection sharing.
 - Experimental UI/sidecar both explicitly opt-in and disabled by default. Access does not establish republication rights. The official CC BY 4.0 grant names GTFS Static only: https://ppid.transjakarta.co.id/informasi/berkala . No production enablement assumed.
 - Drop any raw lat OR lon equal to zero, non-finite, out-of-range or implausibly outside the network. Validate snapped position independently; fall back to raw if snapped invalid.
 - Timestamp units measured separately; never blanket-shift all source timestamps. Preserve source timestamp and observed skew; use receiver time and source progression for freshness. Display age as received, not GPS measurement age. No ETA units assumed.
