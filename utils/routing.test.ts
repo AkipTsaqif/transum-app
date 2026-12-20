@@ -182,7 +182,10 @@ test("consecutive walking edges become one walking leg", () => {
   assert.equal(journey.legs[0].kind, "walk");
   assert.equal(journey.legs[0].from.name, "Alpha");
   assert.equal(journey.legs[0].to.name, "Charlie");
-  assert.ok(journey.legs[0].distanceM > 500);
+  const walk = journey.legs[0];
+  assert.ok(walk.distanceM > 800 && walk.distanceM < 900);
+  assert.equal(walk.durationMinutes, Math.ceil(walk.distanceM / 80));
+  assert.equal(journey.durationMinutes, walk.durationMinutes);
 });
 
 test("walking cannot chain through a long sequence of unrelated stops", () => {

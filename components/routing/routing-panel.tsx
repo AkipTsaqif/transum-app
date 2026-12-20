@@ -5,7 +5,7 @@ import type { TransitMode } from "@/lib/gtfs";
 import type { Journey, JourneyLeg } from "@/utils/routing";
 import type { StationSearchHit } from "@/utils/types/gtfs";
 import { ArrowLeft, ArrowRight, ArrowUpDown, Footprints, LoaderCircle, TrainFront, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface PickedStation extends StationSearchHit {
   mode: TransitMode;
@@ -67,6 +67,13 @@ export function RoutingPanel({
   const [activeJourney, setActiveJourney] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const routeRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => routeRequest.current?.abort(), []);
+
+  const close = () => {
+    routeRequest.current?.abort();
+    onClose?.();
+  };
 
   useEffect(() => {
     if (query.trim().length < 2) {
@@ -83,7 +90,9 @@ export function RoutingPanel({
           return data.map((hit) => ({ ...hit, mode }));
         }),
       )
-        .then((parts) => setHits(parts.flat().slice(0, 12)))
+        .then((parts) => {
+          if (!controller.signal.aborted) setHits(parts.flat().slice(0, 12));
+        })
         .catch(() => {
           if (!controller.signal.aborted) setHits([]);
         });
@@ -102,17 +111,26 @@ export function RoutingPanel({
     setHits([]);
   };
 
-  const swap = () => {
-    setFrom(to);
-    setTo(from);
+  const resetResults = () => {
+    routeRequest.current?.abort();
+    setLoading(false);
     setJourneys([]);
     setActiveJourney(0);
     setError(null);
     onJourney?.(null);
   };
 
+  const swap = () => {
+    resetResults();
+    setFrom(to);
+    setTo(from);
+  };
+
   const route = async () => {
     if (!from || !to) return;
+    routeRequest.current?.abort();
+    const controller = new AbortController();
+    routeRequest.current = controller;
     setLoading(true);
     setError(null);
     setJourneys([]);
@@ -125,17 +143,23 @@ export function RoutingPanel({
         toMode: to.mode,
         toId: to.id,
       });
-      const response = await fetch(`/api/routing?${params}`);
+      const response = await fetch(`/api/routing?${params}`, { signal: controller.signal });
       const payload = (await response.json()) as { journey: Journey; journeys: Journey[]; error?: string };
+      if (controller.signal.aborted) return;
       if (!response.ok) throw new Error(payload.error ?? "Rute tidak ditemukan.");
       const results = payload.journeys?.length ? payload.journeys : [payload.journey];
       setJourneys(results);
       setActiveJourney(0);
       onJourney?.(results[0]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal mencari rute.");
+      if (!controller.signal.aborted) {
+        setError(err instanceof Error ? err.message : "Gagal mencari rute.");
+      }
     } finally {
-      setLoading(false);
+      if (routeRequest.current === controller) {
+        routeRequest.current = null;
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
   };
 
@@ -143,14 +167,14 @@ export function RoutingPanel({
     <section className={`${floating ? "flex max-h-[calc(100vh-1.5rem)] min-h-0 w-full max-w-sm flex-col overflow-hidden rounded-lg bg-jakarta/95 text-white shadow-xl ring-1 ring-white/10 backdrop-blur-sm" : "border-b border-white/10 px-4 py-3"}`} aria-labelledby="routing-title">
       <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
         {floating && onClose ? (
-          <button type="button" onClick={onClose} className="mr-2 inline-flex items-center gap-1 text-xs text-white/60 hover:text-white">
+          <button type="button" onClick={close} className="mr-2 inline-flex items-center gap-1 text-xs text-white/60 hover:text-white">
             <ArrowLeft className="h-3.5 w-3.5" /> Kembali
           </button>
         ) : null}
         <h2 id="routing-title" className="font-pt-sans text-sm font-bold">Cari perjalanan</h2>
         <div className="ml-auto flex items-center gap-2">
           <span className="text-[11px] text-white/45">berbasis rute Transum</span>
-          {floating && onClose ? <button type="button" onClick={onClose} aria-label="Tutup pencarian perjalanan" className="text-white/50 hover:text-white"><X className="h-4 w-4" /></button> : null}
+          {floating && onClose ? <button type="button" onClick={close} aria-label="Tutup pencarian perjalanan" className="text-white/50 hover:text-white"><X className="h-4 w-4" /></button> : null}
         </div>
       </div>
       <div className={`${floating ? "min-h-0 flex-1 overflow-y-auto px-3 pb-3" : ""} space-y-2`}>
@@ -158,25 +182,31 @@ export function RoutingPanel({
           {(["from", "to"] as const).map((side, index) => {
             const selected = side === "from" ? from : to;
             const isActive = active === side;
+            const beginEdit = () => {
+              setActive(side);
+              setQuery("");
+              setHits([]);
+              if (selected) {
+                resetResults();
+                if (side === "from") setFrom(null);
+                else setTo(null);
+              }
+            };
             return (
               <div key={side} className="relative flex items-center">
                 <div
                   role="group"
                   aria-label={side === "from" ? "Pilih asal" : "Pilih tujuan"}
-                  onClick={() => { setActive(side); setHits([]); }}
+                  onClick={beginEdit}
                   className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-2 text-xs transition-colors ${isActive ? "bg-white/15" : "hover:bg-white/10"}`}
                 >
                   <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${side === "from" ? "bg-emerald-300" : "bg-rose-300"}`} />
-                  {isActive ? (
+                  {isActive && !selected ? (
                     <input
                       autoFocus
                       value={query}
-                      onChange={(event) => {
-                        if (side === "from") setFrom(null);
-                        else setTo(null);
-                        setQuery(event.target.value);
-                      }}
-                      placeholder={selected?.name ?? (side === "from" ? "Cari halte asal..." : "Cari halte tujuan...")}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder={side === "from" ? "Cari halte asal..." : "Cari halte tujuan..."}
                       aria-label={side === "from" ? "Cari halte asal" : "Cari halte tujuan"}
                       className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/50"
                     />
