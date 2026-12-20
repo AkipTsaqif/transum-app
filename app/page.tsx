@@ -1014,7 +1014,7 @@ export default function Index() {
       .filter((leg): leg is Extract<Journey["legs"][number], { kind: "ride" }> => leg.kind === "ride")
       .filter((leg) => leg.geometry?.length)
       .map((leg, index) => ({
-        id: `journey-${index}-${leg.mode}-${leg.routeId}`,
+        id: `journey-${index}-${leg.mode}-${leg.routeId}-${leg.stops[0]?.id}-${leg.stops.at(-1)?.id}`,
         color: leg.routeColor ?? leg.color,
         geometry: {
           type: "FeatureCollection" as const,
