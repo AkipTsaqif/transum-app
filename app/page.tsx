@@ -227,6 +227,7 @@ export default function Index() {
   // within a short walk. Empty until the station resolves.
   const [connections, setConnections] = useState<NearbyConnection[]>([]);
   const [journey, setJourney] = useState<Journey | null>(null);
+  const [routingOpen, setRoutingOpen] = useState(false);
   // Other operators calling at the SAME platforms, not a walk away.
   const [samePlace, setSamePlace] = useState<SamePlaceService[]>([]);
   // True once "tampilkan rute" has been pressed: the sidebar panel and the
@@ -1344,7 +1345,11 @@ export default function Index() {
             }}
           />
         )}
-        <RoutingPanel modes={viewModes} onJourney={setJourney} />
+        <RoutingPanel
+          modes={viewModes}
+          onJourney={setJourney}
+          onOpen={() => setRoutingOpen(true)}
+        />
         <div className="flex w-full grow flex-col overflow-hidden">
           <div className="px-4 pb-3 md:p-4">
             {/*
@@ -1548,7 +1553,18 @@ export default function Index() {
                     about the thing being drawn, so it belongs next to it.
                     Hidden while a stop popup is open so the two cards never
                     compete for the same corner. */}
-        {isWide && !station && detail && (
+        {routingOpen && !station && (
+          <div className="pointer-events-auto absolute inset-x-2 top-3 z-30 flex justify-start md:inset-x-auto md:left-3 md:w-[min(24rem,calc(100%-1.5rem))]">
+            <RoutingPanel
+              modes={viewModes}
+              onJourney={setJourney}
+              floating
+              onClose={() => setRoutingOpen(false)}
+            />
+          </div>
+        )}
+
+        {isWide && !station && detail && !routingOpen && (
           <div
             ref={cardRef}
             className="pointer-events-auto absolute top-3 bottom-3 left-3 z-20 flex flex-col items-start"

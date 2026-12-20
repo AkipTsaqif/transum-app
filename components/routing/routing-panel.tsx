@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import type { TransitMode } from "@/lib/gtfs";
 import type { Journey, JourneyLeg } from "@/utils/routing";
 import type { StationSearchHit } from "@/utils/types/gtfs";
-import { ArrowRight, ArrowUpDown, Footprints, LoaderCircle, TrainFront } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpDown, Footprints, LoaderCircle, TrainFront, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 interface PickedStation extends StationSearchHit {
@@ -34,10 +34,31 @@ function stopLabel(stop: PickedStation | null) {
 export function RoutingPanel({
   modes,
   onJourney,
+  floating = false,
+  onClose,
+  onOpen,
+
 }: {
   modes: readonly TransitMode[];
   onJourney?: (journey: Journey | null) => void;
+  floating?: boolean;
+  onClose?: () => void;
+  onOpen?: () => void;
 }) {
+  if (!floating && onOpen) {
+    return (
+      <div className="border-b border-white/10 px-4 py-3">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex w-full items-center justify-between text-left text-sm font-bold text-white hover:text-white/80"
+        >
+          <span>Cari perjalanan</span>
+          <ArrowRight className="h-4 w-4 text-white/50" />
+        </button>
+      </div>
+    );
+  }
   const [from, setFrom] = useState<PickedStation | null>(null);
   const [to, setTo] = useState<PickedStation | null>(null);
   const [active, setActive] = useState<"from" | "to">("from");
@@ -120,10 +141,18 @@ export function RoutingPanel({
   };
 
   return (
-    <section className="border-b border-white/10 px-4 py-3" aria-labelledby="routing-title">
+    <section className={`${floating ? "w-full max-w-sm overflow-hidden border border-white/15 bg-jakarta shadow-2xl" : "border-b border-white/10 px-4 py-3"}`} aria-labelledby="routing-title">
       <div className="mb-2 flex items-center justify-between">
+        {floating && onClose ? (
+          <button type="button" onClick={onClose} className="mr-2 inline-flex items-center gap-1 text-xs text-white/60 hover:text-white">
+            <ArrowLeft className="h-3.5 w-3.5" /> Kembali
+          </button>
+        ) : null}
         <h2 id="routing-title" className="font-pt-sans text-sm font-bold">Cari perjalanan</h2>
-        <span className="text-[11px] text-white/45">berbasis rute Transum</span>
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-[11px] text-white/45">berbasis rute Transum</span>
+          {floating && onClose ? <button type="button" onClick={onClose} aria-label="Tutup pencarian perjalanan" className="text-white/50 hover:text-white"><X className="h-4 w-4" /></button> : null}
+        </div>
       </div>
       <div className="space-y-2">
         {(["from", "to"] as const).map((side) => {
