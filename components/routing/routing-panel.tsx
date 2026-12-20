@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { TransitMode } from "@/lib/gtfs";
 import type { Journey, JourneyLeg } from "@/utils/routing";
 import type { StationSearchHit } from "@/utils/types/gtfs";
@@ -158,20 +157,36 @@ export function RoutingPanel({
         <div className="relative rounded-md border border-white/15 bg-white/5 p-1">
           {(["from", "to"] as const).map((side, index) => {
             const selected = side === "from" ? from : to;
+            const isActive = active === side;
             return (
               <div key={side} className="relative flex items-center">
-                <button
-                  type="button"
-                  onClick={() => { setActive(side); setQuery(""); setHits([]); }}
-                  className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-2 text-left text-xs transition-colors ${active === side ? "bg-white/15" : "hover:bg-white/10"}`}
+                <div
+                  role="group"
                   aria-label={side === "from" ? "Pilih asal" : "Pilih tujuan"}
+                  onClick={() => { setActive(side); setHits([]); }}
+                  className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-2 text-xs transition-colors ${isActive ? "bg-white/15" : "hover:bg-white/10"}`}
                 >
                   <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${side === "from" ? "bg-emerald-300" : "bg-rose-300"}`} />
-                  <span className={`min-w-0 truncate ${selected ? "text-white" : "text-white/50"}`}>{stopLabel(selected)}</span>
-                </button>
-                {index === 0 && (
-                  <div className="absolute inset-x-2 bottom-0 border-b border-white/10" />
-                )}
+                  {isActive ? (
+                    <input
+                      autoFocus
+                      value={query}
+                      onChange={(event) => {
+                        if (side === "from") setFrom(null);
+                        else setTo(null);
+                        setQuery(event.target.value);
+                      }}
+                      placeholder={selected?.name ?? (side === "from" ? "Cari halte asal..." : "Cari halte tujuan...")}
+                      aria-label={side === "from" ? "Cari halte asal" : "Cari halte tujuan"}
+                      className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/50"
+                    />
+                  ) : (
+                    <span className={`min-w-0 truncate ${selected ? "text-white" : "text-white/50"}`}>
+                      {stopLabel(selected)}
+                    </span>
+                  )}
+                </div>
+                {index === 0 && <div className="absolute inset-x-2 bottom-0 border-b border-white/10" />}
               </div>
             );
           })}
@@ -186,13 +201,6 @@ export function RoutingPanel({
             <ArrowUpDown className="h-3.5 w-3.5" />
           </button>
         </div>
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={active === "from" ? "Cari halte asal..." : "Cari stasiun tujuan..."}
-          aria-label="Cari halte atau stasiun untuk routing"
-          className="border-white/20 bg-white/10 text-white placeholder:text-white/40 focus-visible:ring-white/40 focus-visible:ring-offset-jakarta"
-        />
         {hits.length > 0 && (
           <div className="max-h-48 overflow-y-auto border border-white/15 bg-white/10" role="listbox">
             {hits.map((hit) => (
@@ -204,10 +212,7 @@ export function RoutingPanel({
           </div>
         )}
         <div className="flex gap-2">
-          <Button type="button" onClick={swap} disabled={!from && !to} variant="outline" size="icon" className="h-9 w-9 shrink-0 border-white/20 bg-white/10 text-white hover:bg-white/20" aria-label="Tukar asal dan tujuan" title="Tukar asal dan tujuan">
-            <ArrowUpDown className="h-4 w-4" />
-          </Button>
-          <Button type="button" onClick={() => void route()} disabled={!from || !to || loading} className="h-9 flex-1 bg-white text-jakarta hover:bg-white/90">
+          <Button type="button" onClick={() => void route()} disabled={!from || !to || loading} className="h-9 w-full bg-white text-jakarta hover:bg-white/90">
             {loading ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
             Cari rute
           </Button>
