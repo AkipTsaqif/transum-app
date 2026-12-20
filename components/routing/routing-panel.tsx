@@ -43,7 +43,8 @@ export function RoutingPanel({
   const [active, setActive] = useState<"from" | "to">("from");
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<(StationSearchHit & { mode: TransitMode; id?: string })[]>([]);
-  const [journey, setJourney] = useState<Journey | null>(null);
+  const [journeys, setJourneys] = useState<Journey[]>([]);
+  const [activeJourney, setActiveJourney] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,7 +85,8 @@ export function RoutingPanel({
   const swap = () => {
     setFrom(to);
     setTo(from);
-    setJourney(null);
+    setJourneys([]);
+    setActiveJourney(0);
     setError(null);
     onJourney?.(null);
   };
@@ -93,7 +95,8 @@ export function RoutingPanel({
     if (!from || !to) return;
     setLoading(true);
     setError(null);
-    setJourney(null);
+    setJourneys([]);
+    setActiveJourney(0);
     onJourney?.(null);
     try {
       const params = new URLSearchParams({
@@ -103,10 +106,12 @@ export function RoutingPanel({
         toId: to.id,
       });
       const response = await fetch(`/api/routing?${params}`);
-      const payload = (await response.json()) as Journey & { error?: string };
+      const payload = (await response.json()) as { journey: Journey; journeys: Journey[]; error?: string };
       if (!response.ok) throw new Error(payload.error ?? "Rute tidak ditemukan.");
-      setJourney(payload);
-      onJourney?.(payload);
+      const results = payload.journeys?.length ? payload.journeys : [payload.journey];
+      setJourneys(results);
+      setActiveJourney(0);
+      onJourney?.(results[0]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mencari rute.");
     } finally {
@@ -164,7 +169,27 @@ export function RoutingPanel({
         </div>
       </div>
       {error && <p className="mt-2 text-xs text-rose-200" role="alert">{error}</p>}
-      {journey && <JourneyResult journey={journey} />}
+      {journeys.length > 0 && (
+        <div className="mt-3 space-y-2">
+          {journeys.length > 1 && (
+            <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="Alternatif rute">
+              {journeys.map((candidate, index) => (
+                <button
+                  key={candidate.routeKeys?.join("-") ?? index}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeJourney === index}
+                  onClick={() => { setActiveJourney(index); onJourney?.(candidate); }}
+                  className={`border px-1 py-1 text-[10px] ${activeJourney === index ? "border-white bg-white/20 text-white" : "border-white/15 text-white/55 hover:bg-white/10"}`}
+                >
+                  Opsi {index + 1}<br />±{candidate.durationMinutes} menit
+                </button>
+              ))}
+            </div>
+          )}
+          <JourneyResult journey={journeys[activeJourney]} />
+        </div>
+      )}
     </section>
   );
 }

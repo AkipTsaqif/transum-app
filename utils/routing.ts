@@ -88,24 +88,34 @@ export interface Journey {
   walkingMeters: number;
   /** Static estimate from stop counts, mode averages and walking distance. */
   durationMinutes: number;
+  /** Route keys used by ride legs, for alternative deduplication. */
+  routeKeys?: string[];
 }
 
 export interface RoutingOptions {
   /** Maximum straight-line distance accepted for a station transfer. */
   walkingRadiusM?: number;
+  /** Maximum total walking distance for one journey. */
+  maxWalkingMeters?: number;
+  /** Internal route bans used to produce distinct alternatives. */
+  forbiddenRouteKeys?: readonly string[];
+  /** Number of journey alternatives to return. */
+  maxAlternatives?: number;
 }
 
 const DEFAULT_WALKING_RADIUS_M = 500;
 const TRANSFER_MINUTES = 6;
 const WALKING_METRES_PER_MINUTE = 80;
 const MAX_WALK_EDGES = 2;
+const DEFAULT_MAX_WALKING_METERS = 1_000;
 
 const nodeKey = (mode: TransitMode, stopId: string) => `${mode}:${stopId}`;
 const stateKey = (
   node: string,
   serviceKey: string | null,
   walkEdges = 0,
-) => `${node}|${serviceKey ?? ""}|w${walkEdges}`;
+  walkMeters = 0,
+) => `${node}|${serviceKey ?? ""}|w${walkEdges}|m${Math.round(walkMeters / 100)}`;
 const routeKeyOf = (serviceKey: string) => serviceKey.split("#", 1)[0];
 
 /** Metres between two latitude/longitude points. */
@@ -223,6 +233,7 @@ interface QueueEntry {
   node: string;
   serviceKey: string | null;
   walkEdges: number;
+  walkMeters: number;
   score: number;
 }
 
@@ -290,14 +301,21 @@ export function findJourney(
     };
   }
 
-  const start = stateKey(fromId, null, 0);
+  const start = stateKey(fromId, null, 0, 0);
   const distances = new Map<string, number>([[start, 0]]);
   const previous = new Map<string, { state: string; edge: Edge }>();
   const states = new Map<string, { node: string; serviceKey: string | null }>([
     [start, { node: fromId, serviceKey: null }],
   ]);
   const queue = new MinHeap();
-  queue.push({ state: start, node: fromId, serviceKey: null, walkEdges: 0, score: 0 });
+  queue.push({
+    state: start,
+    node: fromId,
+    serviceKey: null,
+    walkEdges: 0,
+    walkMeters: 0,
+    score: 0,
+  });
   let destination: string | null = null;
 
   while (queue.length) {
@@ -317,6 +335,10 @@ export function findJourney(
       }
       if (
         edge.kind === "ride" &&
+        options.forbiddenRouteKeys?.includes(edge.routeKey)
+      ) continue;
+      if (
+        edge.kind === "ride" &&
         current.serviceKey !== null &&
         edge.serviceKey !== current.serviceKey &&
         routeKeyOf(current.serviceKey) === edge.routeKey
@@ -328,7 +350,10 @@ export function findJourney(
       }
       const nextService = edge.kind === "ride" ? edge.serviceKey : current.serviceKey;
       const walkEdges = edge.kind === "walk" ? current.walkEdges + 1 : 0;
+      const walkMeters =
+        current.walkMeters + (edge.kind === "walk" ? edge.distanceM : 0);
       if (edge.kind === "walk" && walkEdges > MAX_WALK_EDGES) continue;
+      if (walkMeters > (options.maxWalkingMeters ?? DEFAULT_MAX_WALKING_METERS)) continue;
       const transfer =
         edge.kind === "ride" &&
         current.serviceKey !== null &&
@@ -342,7 +367,7 @@ export function findJourney(
         edge.kind === "walk"
           ? edge.distanceM / WALKING_METRES_PER_MINUTE
           : rideMinutes + (transfer ? TRANSFER_MINUTES : 0);
-      const nextState = stateKey(edge.to, nextService, walkEdges);
+      const nextState = stateKey(edge.to, nextService, walkEdges, walkMeters);
       const nextDistance = current.score + cost;
       if (nextDistance >= (distances.get(nextState) ?? Infinity)) continue;
       distances.set(nextState, nextDistance);
@@ -353,6 +378,7 @@ export function findJourney(
         node: edge.to,
         serviceKey: nextService,
         walkEdges,
+        walkMeters,
         score: nextDistance,
       });
     }
@@ -436,6 +462,9 @@ export function findJourney(
   }
 
   const rideLegs = legs.filter((leg): leg is RideLeg => leg.kind === "ride").length;
+  const routeKeys = legs
+    .filter((leg): leg is RideLeg => leg.kind === "ride")
+    .map((leg) => `${leg.mode}:${leg.routeId}`);
   return {
     from: graph.nodes.get(fromId)!,
     to: graph.nodes.get(toId)!,
@@ -449,6 +478,7 @@ export function findJourney(
       1,
       Math.ceil(rideMinutes + walkMinutes + Math.max(0, rideLegs - 1) * TRANSFER_MINUTES),
     ),
+    routeKeys,
   };
 }
 
