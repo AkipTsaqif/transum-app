@@ -1,0 +1,116 @@
+import type { JourneyLeg, RideLeg, JourneyStop } from "./routing";
+import type { RouteDetail } from "./types/gtfs";
+import { metresBetween, type LngLat } from "./live-path";
+
+export interface TrimmedRide {
+  leg: RideLeg;
+  stops: JourneyStop[];
+  geometry: [number, number][][];
+}
+
+const projectProgress = (shape: readonly LngLat[], point: LngLat) => {
+  let best = { distance: Infinity, progress: 0 };
+  let travelled = 0;
+  for (let index = 0; index + 1 < shape.length; index += 1) {
+    const a = shape[index];
+    const b = shape[index + 1];
+    const kx = 111_320 * Math.cos((point[1] * Math.PI) / 180);
+    const dx = (b[0] - a[0]) * kx;
+    const dy = (b[1] - a[1]) * 110_540;
+    const px = (point[0] - a[0]) * kx;
+    const py = (point[1] - a[1]) * 110_540;
+    const lengthSquared = dx * dx + dy * dy;
+    const t = lengthSquared
+      ? Math.max(0, Math.min(1, (px * dx + py * dy) / lengthSquared))
+      : 0;
+    const projected: LngLat = [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+    ];
+    const distance = metresBetween(projected, point);
+    const segmentLength = metresBetween(a, b);
+    if (distance < best.distance) {
+      best = { distance, progress: travelled + segmentLength * t };
+    }
+    travelled += segmentLength;
+  }
+  return best;
+};
+
+/** Return only the shape portion between two journey stops. */
+export function trimShape(
+  shape: readonly LngLat[],
+  from: LngLat,
+  to: LngLat,
+): [number, number][] {
+  if (shape.length < 2) return [];
+  const start = projectProgress(shape, from);
+  const end = projectProgress(shape, to);
+  if (start.distance > 250 || end.distance > 250) return [];
+  const reversed = start.progress > end.progress;
+  const low = reversed ? end : start;
+  const high = reversed ? start : end;
+  const points: [number, number][] = [
+    pointAtProgress(shape, low.progress),
+  ];
+  let travelled = 0;
+  for (let index = 0; index + 1 < shape.length; index += 1) {
+    const segmentLength = metresBetween(shape[index], shape[index + 1]);
+    travelled += segmentLength;
+    if (travelled > low.progress && travelled < high.progress) {
+      points.push(shape[index]);
+    }
+  }
+  points.push(pointAtProgress(shape, high.progress));
+  const unique = points.filter(
+    (point, index) =>
+      index === 0 || metresBetween(point, points[index - 1]) > 0.05,
+  );
+  return reversed ? unique.reverse() : unique;
+}
+
+function pointAtProgress(shape: readonly LngLat[], target: number): [number, number] {
+  let travelled = 0;
+  for (let index = 0; index + 1 < shape.length; index += 1) {
+    const a = shape[index];
+    const b = shape[index + 1];
+    const length = metresBetween(a, b);
+    if (travelled + length >= target) {
+      const t = length ? (target - travelled) / length : 0;
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+    travelled += length;
+  }
+  return [...shape.at(-1)!];
+}
+
+/**
+ * Attach one trimmed geometry to each ride leg. The journey stops are already
+ * ordered by the routing engine, so the first and last stop define the slice.
+ */
+export function trimJourneyLegs(
+  legs: readonly JourneyLeg[],
+  details: ReadonlyMap<string, RouteDetail>,
+): TrimmedRide[] {
+  return legs.flatMap((leg) => {
+    if (leg.kind !== "ride") return [];
+    const detail = details.get(`${leg.mode}:${leg.routeId}`);
+    const shapeIds = leg.shapeIds ?? [];
+    const from = leg.stops[0];
+    const to = leg.stops.at(-1);
+    if (!detail || !from || !to) return [];
+    const geometry = shapeIds
+      .map((shapeId) => detail.geometryByShape[shapeId])
+      .map((shape) =>
+        shape
+          ? trimShape(
+              shape,
+              [from.lon, from.lat],
+              [to.lon, to.lat],
+            )
+          : [],
+      )
+      .filter((shape): shape is [number, number][] => shape.length > 1);
+    return [{ leg, stops: leg.stops, geometry }];
+  });
+}
