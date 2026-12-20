@@ -121,12 +121,16 @@ export function trimJourneyLegs(
     const from = leg.stops[0];
     const to = leg.stops.at(-1);
     if (!detail || !from || !to) return [];
-    const geometry = shapeIds
+      const geometry = shapeIds
       .map((shapeId) => detail.geometryByShape[shapeId])
       .map((shape) =>
         shape
-          ? trimShapeInTravelOrder(
-              shape,
+          ? withExactStopEndpoints(
+              trimShapeInTravelOrder(
+                shape,
+                [from.lon, from.lat],
+                [to.lon, to.lat],
+              ),
               [from.lon, from.lat],
               [to.lon, to.lat],
             )
@@ -135,4 +139,13 @@ export function trimJourneyLegs(
       .filter((shape): shape is [number, number][] => shape.length > 1);
     return [{ leg, stops: leg.stops, geometry }];
   });
+}
+
+function withExactStopEndpoints(
+  shape: [number, number][],
+  from: [number, number],
+  to: [number, number],
+): [number, number][] {
+  if (shape.length < 2) return [];
+  return [from, ...shape.slice(1, -1), to];
 }

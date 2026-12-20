@@ -53,4 +53,6 @@ test("trimJourneyLegs keeps the ride stops and trims selected shapes", () => {
   assert.equal(result.length, 1);
   assert.deepEqual(result[0].stops.map((stop) => stop.name), ["A", "B"]);
   assert.ok(result[0].geometry[0].length < detail.geometryByShape["shape-1"].length);
+  assert.deepEqual(result[0].geometry[0][0], [106.805, -6.2]);
+  assert.deepEqual(result[0].geometry[0].at(-1), [106.815, -6.2]);
 });
