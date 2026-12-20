@@ -96,8 +96,8 @@ export interface RoutingOptions {
 }
 
 const DEFAULT_WALKING_RADIUS_M = 500;
-const TRANSFER_PENALTY = 1_000;
-const WALK_PENALTY = 20;
+const TRANSFER_MINUTES = 6;
+const WALKING_METRES_PER_MINUTE = 80;
 const MAX_WALK_EDGES = 2;
 
 const nodeKey = (mode: TransitMode, stopId: string) => `${mode}:${stopId}`;
@@ -333,10 +333,15 @@ export function findJourney(
         edge.kind === "ride" &&
         current.serviceKey !== null &&
         routeKeyOf(current.serviceKey) !== edge.routeKey;
+      const rideMinutes =
+        edge.kind === "ride" &&
+        (edge.mode === "gtfs" || edge.mode.startsWith("bdg-"))
+          ? 2.5
+          : 3;
       const cost =
         edge.kind === "walk"
-          ? WALK_PENALTY + edge.distanceM / 100
-          : edge.stopCount + (transfer ? TRANSFER_PENALTY : 0);
+          ? edge.distanceM / WALKING_METRES_PER_MINUTE
+          : rideMinutes + (transfer ? TRANSFER_MINUTES : 0);
       const nextState = stateKey(edge.to, nextService, walkEdges);
       const nextDistance = current.score + cost;
       if (nextDistance >= (distances.get(nextState) ?? Infinity)) continue;
@@ -377,13 +382,13 @@ export function findJourney(
     const previousLeg = legs.at(-1);
     if (step.edge.kind === "walk") {
       walkingMeters += step.edge.distanceM;
-      walkMinutes += step.edge.distanceM / 80 / 60;
+      walkMinutes += step.edge.distanceM / WALKING_METRES_PER_MINUTE / 60;
       if (previousLeg?.kind === "walk") {
         previousLeg.to = to;
         previousLeg.distanceM += step.edge.distanceM;
         previousLeg.durationMinutes = Math.max(
           1,
-          Math.ceil(previousLeg.distanceM / 80 / 60),
+          Math.ceil(previousLeg.distanceM / WALKING_METRES_PER_MINUTE / 60),
         );
       } else {
         legs.push({
@@ -391,7 +396,10 @@ export function findJourney(
           from,
           to,
           distanceM: step.edge.distanceM,
-          durationMinutes: Math.max(1, Math.ceil(step.edge.distanceM / 80 / 60)),
+          durationMinutes: Math.max(
+            1,
+            Math.ceil(step.edge.distanceM / WALKING_METRES_PER_MINUTE / 60),
+          ),
         });
       }
       continue;
@@ -437,7 +445,10 @@ export function findJourney(
     transfers: Math.max(0, rideLegs - 1),
     rideStops,
     walkingMeters: Math.round(walkingMeters),
-    durationMinutes: Math.max(1, Math.ceil(rideMinutes + walkMinutes)),
+    durationMinutes: Math.max(
+      1,
+      Math.ceil(rideMinutes + walkMinutes + Math.max(0, rideLegs - 1) * TRANSFER_MINUTES),
+    ),
   };
 }
 
