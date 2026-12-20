@@ -132,6 +132,23 @@ test("walking transfer connects nearby services but rejects distant nodes", () =
   assert.equal(findJourney(graph, "gtfs:A", "gtfs:D", { walkingRadiusM: 10 }), null);
 });
 
+test("walking cannot leave and re-board the same service", () => {
+  const graph = buildRoutingGraph(
+    [
+      station("A", "Alpha", -6.2, 106.8),
+      station("B", "Bravo", -6.2, 106.804),
+      station("C", "Charlie", -6.2, 106.808),
+      station("D", "Delta", -6.2, 106.812),
+    ],
+    [line("R1", ["A", "B", "C", "D"])],
+    { walkingRadiusM: 500 },
+  );
+  const journey = findJourney(graph, "gtfs:A", "gtfs:D", { walkingRadiusM: 500 });
+  assert.ok(journey);
+  assert.equal(journey.legs.filter((leg) => leg.kind === "ride").length, 1);
+  assert.equal(journey.legs.some((leg) => leg.kind === "walk"), false);
+});
+
 test("routing cost uses time and a realistic transfer penalty", () => {
   const graph = buildRoutingGraph(
     [

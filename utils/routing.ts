@@ -340,6 +340,17 @@ export function findJourney(
       if (
         edge.kind === "ride" &&
         current.serviceKey !== null &&
+        current.walkEdges > 0 &&
+        routeKeyOf(current.serviceKey) === edge.routeKey
+      ) {
+        // Walking away from a service and boarding that same service again is
+        // not a useful transfer. It creates misleading X -> walk -> X legs,
+        // especially on looped or duplicated stop patterns.
+        continue;
+      }
+      if (
+        edge.kind === "ride" &&
+        current.serviceKey !== null &&
         edge.serviceKey !== current.serviceKey &&
         routeKeyOf(current.serviceKey) === edge.routeKey
       ) {
