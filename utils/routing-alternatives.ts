@@ -3,6 +3,7 @@ import { findJourney, type Journey, type RoutingGraph } from "./routing";
 
 export interface JourneyAlternativesOptions {
   walkingRadiusM?: number;
+  /** Default is 300 m; override only for a deliberate longer walk. */
   maxWalkingMeters?: number;
   limit?: number;
 }
