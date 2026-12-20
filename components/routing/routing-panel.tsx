@@ -218,9 +218,9 @@ export function RoutingPanel({
           </Button>
         </div>
       </div>
-      {error && <p className="mt-2 text-xs text-rose-200" role="alert">{error}</p>}
+      {error && <p className={`${floating ? "px-3" : ""} mt-2 text-xs text-rose-200`} role="alert">{error}</p>}
       {journeys.length > 0 && (
-        <div className="mt-3 space-y-2">
+        <div className={`${floating ? "px-3 pb-3" : ""} mt-3 space-y-2`}>
           {journeys.length > 1 && (
             <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="Alternatif rute">
               {journeys.map((candidate, index) => (
