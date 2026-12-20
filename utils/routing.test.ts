@@ -132,6 +132,25 @@ test("walking transfer connects nearby services but rejects distant nodes", () =
   assert.equal(findJourney(graph, "gtfs:A", "gtfs:D", { walkingRadiusM: 10 }), null);
 });
 
+test("consecutive walking edges become one walking leg", () => {
+  const graph = buildRoutingGraph(
+    [
+      station("A", "Alpha", -6.2, 106.8),
+      station("B", "Bravo", -6.2, 106.804),
+      station("C", "Charlie", -6.2, 106.808),
+    ],
+    [],
+    { walkingRadiusM: 500 },
+  );
+  const journey = findJourney(graph, "gtfs:A", "gtfs:C", { walkingRadiusM: 500 });
+  assert.ok(journey);
+  assert.equal(journey.legs.length, 1);
+  assert.equal(journey.legs[0].kind, "walk");
+  assert.equal(journey.legs[0].from.name, "Alpha");
+  assert.equal(journey.legs[0].to.name, "Charlie");
+  assert.ok(journey.legs[0].distanceM > 500);
+});
+
 test("walking cannot chain through a long sequence of unrelated stops", () => {
   const graph = buildRoutingGraph(
     [
