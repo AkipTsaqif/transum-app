@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { RouteDetail, RouteSummary } from "./types/gtfs";
+import {
+  buildRoutingGraph,
+  findJourney,
+  type RoutingLine,
+  type RoutingStation,
+} from "./routing";
+import type { TransitMode } from "../lib/gtfs";
+
+const summary = (id: string, name = id): RouteSummary => ({
+  route_id: id,
+  route_short_name: id,
+  route_long_name: name,
+  route_desc: "",
+  route_color: "00629F",
+  route_text_color: "FFFFFF",
+});
+
+const station = (
+  id: string,
+  name: string,
+  lat: number,
+  lon: number,
+  mode: TransitMode = "gtfs",
+): RoutingStation => ({
+  id: `${mode}:${id}`,
+  mode,
+  name,
+  lat,
+  lon,
+});
+
+const line = (
+  id: string,
+  stopIds: string[],
+  mode: TransitMode = "gtfs",
+): RoutingLine => ({
+  mode,
+  summary: summary(id),
+  variants: [
+    {
+      trip_id: `${id}-forward`,
+      shape_id: `${id}-shape`,
+      direction_id: "0",
+      kind: "utama",
+      headsign: stopIds.at(-1) ?? "",
+      via: null,
+      service_id: "test",
+      headwaySecs: null,
+      windows: [],
+      stopCount: stopIds.length,
+      extraStops: [],
+      skippedStops: [],
+      stopIds,
+    },
+  ],
+  stopNodes: new Map(stopIds.map((stopId) => [stopId, `${mode}:${stopId}`])),
+});
+
+test("findJourney follows one service and groups its ride into one leg", () => {
+  const graph = buildRoutingGraph([
+    station("A", "Alpha", -6.2, 106.8),
+    station("B", "Bravo", -6.201, 106.801),
+    station("C", "Charlie", -6.202, 106.802),
+  ], [line("R1", ["A", "B", "C"])]);
+
+  const journey = findJourney(graph, "gtfs:A", "gtfs:C");
+
+  assert.ok(journey);
+  assert.equal(journey.transfers, 0);
+  assert.equal(journey.legs.length, 1);
+  assert.equal(journey.legs[0].kind, "ride");
+  assert.equal(journey.legs[0].routeId, "R1");
+  assert.deepEqual(journey.legs[0].stops.map((stop) => stop.id), [
+    "gtfs:A",
+    "gtfs:B",
+    "gtfs:C",
+  ]);
+});
+
+test("findJourney chooses a transfer and reports two ride legs", () => {
+  const graph = buildRoutingGraph(
+    [
+      station("A", "Alpha", -6.2, 106.8),
+      station("B", "Bravo", -6.201, 106.801),
+      station("C", "Charlie", -6.202, 106.802),
+      station("D", "Delta", -6.203, 106.803),
+    ],
+    [line("R1", ["A", "B", "C"]), line("R2", ["C", "D"])],
+    { walkingRadiusM: 10 },
+  );
+
+  const journey = findJourney(graph, "gtfs:A", "gtfs:D");
+
+  assert.ok(journey);
+  assert.equal(journey.transfers, 1);
+  assert.deepEqual(
+    journey.legs.filter((leg) => leg.kind === "ride").map((leg) => leg.routeId),
+    ["R1", "R2"],
+  );
+  assert.equal(journey.legs[0].kind, "ride");
+  assert.deepEqual(journey.legs[0].stops.map((stop) => stop.name), [
+    "Alpha",
+    "Bravo",
+    "Charlie",
+  ]);
+});
+
+test("walking transfer connects nearby services but rejects distant nodes", () => {
+  const graph = buildRoutingGraph(
+    [
+      station("A", "Alpha", -6.2, 106.8),
+      station("B", "Bravo", -6.201, 106.801),
+      station("C", "Charlie", -6.2011, 106.8011),
+      station("D", "Delta", -6.25, 106.85),
+    ],
+    [line("R1", ["A", "B"]), line("R2", ["C", "D"])],
+    { walkingRadiusM: 500 },
+  );
+
+  const walkJourney = findJourney(graph, "gtfs:A", "gtfs:D");
+  assert.ok(walkJourney);
+  assert.equal(walkJourney.legs.some((leg) => leg.kind === "walk"), true);
+  assert.equal(walkJourney.transfers, 0);
+
+  assert.equal(findJourney(graph, "gtfs:A", "gtfs:D", { walkingRadiusM: 10 }), null);
+});
+
+test("a route variant can travel in reverse without making edges undirected", () => {
+  const stations = [
+    station("A", "Alpha", -6.2, 106.8),
+    station("B", "Bravo", -6.201, 106.801),
+  ];
+  const route = line("R1", ["A", "B"]);
+  route.variants.push({ ...route.variants[0], trip_id: "R1-reverse", direction_id: "1", stopIds: ["B", "A"] });
+  const graph = buildRoutingGraph(stations, [route]);
+
+  assert.ok(findJourney(graph, "gtfs:B", "gtfs:A"));
+  assert.ok(findJourney(graph, "gtfs:A", "gtfs:B"));
+});
+
+void ({} as RouteDetail);

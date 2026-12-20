@@ -1,0 +1,387 @@
+import type { TransitMode } from "@/lib/gtfs";
+import type { RouteSummary, RouteVariant } from "./types/gtfs";
+
+/** A station that can be used as a routing node. */
+export interface RoutingStation {
+  id: string;
+  mode: TransitMode;
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+/** A route with its variants and the physical node for each stop id. */
+export interface RoutingLine {
+  mode: TransitMode;
+  summary: RouteSummary;
+  variants: RouteVariant[];
+  stopNodes: ReadonlyMap<string, string>;
+}
+
+export interface RoutingNode extends RoutingStation {}
+
+type RideEdge = {
+  to: string;
+  kind: "ride";
+  routeKey: string;
+  routeId: string;
+  mode: TransitMode;
+  stopCount: 1;
+};
+
+type WalkEdge = {
+  to: string;
+  kind: "walk";
+  distanceM: number;
+  stopCount: 0;
+};
+
+type Edge = RideEdge | WalkEdge;
+
+export interface RoutingGraph {
+  nodes: ReadonlyMap<string, RoutingNode>;
+  edges: ReadonlyMap<string, readonly Edge[]>;
+  routes: ReadonlyMap<string, RouteSummary>;
+}
+
+export interface JourneyStop extends RoutingNode {}
+
+export interface RideLeg {
+  kind: "ride";
+  mode: TransitMode;
+  routeId: string;
+  routeShortName: string;
+  routeLongName: string;
+  color: string;
+  stops: JourneyStop[];
+}
+
+export interface WalkLeg {
+  kind: "walk";
+  from: JourneyStop;
+  to: JourneyStop;
+  distanceM: number;
+}
+
+export type JourneyLeg = RideLeg | WalkLeg;
+
+export interface Journey {
+  from: JourneyStop;
+  to: JourneyStop;
+  legs: JourneyLeg[];
+  transfers: number;
+  rideStops: number;
+  walkingMeters: number;
+}
+
+export interface RoutingOptions {
+  /** Maximum straight-line distance accepted for a station transfer. */
+  walkingRadiusM?: number;
+}
+
+const DEFAULT_WALKING_RADIUS_M = 500;
+const TRANSFER_PENALTY = 1_000;
+const WALK_PENALTY = 20;
+
+const nodeKey = (mode: TransitMode, stopId: string) => `${mode}:${stopId}`;
+const stateKey = (node: string, routeKey: string | null) =>
+  `${node}|${routeKey ?? ""}`;
+
+/** Metres between two latitude/longitude points. */
+function haversine(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  const radius = 6_371_000;
+  const p1 = (lat1 * Math.PI) / 180;
+  const p2 = (lat2 * Math.PI) / 180;
+  const dp = ((lat2 - lat1) * Math.PI) / 180;
+  const dl = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dp / 2) ** 2 +
+    Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return radius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/**
+ * Build a directed transit graph from baked route variants.
+ *
+ * A route variant is an ordered list, so only adjacent stops receive an edge.
+ * This preserves one-way stops and prevents a route from being treated as an
+ * undirected road. Walking edges use a spatial grid to avoid an O(n²) scan.
+ */
+export function buildRoutingGraph(
+  stations: readonly RoutingStation[],
+  lines: readonly RoutingLine[],
+  options: RoutingOptions = {},
+): RoutingGraph {
+  const nodes = new Map<string, RoutingNode>();
+  const edges = new Map<string, Edge[]>();
+  const routes = new Map<string, RouteSummary>();
+
+  for (const station of stations) {
+    nodes.set(station.id, station);
+    edges.set(station.id, []);
+  }
+
+  const addEdge = (from: string, edge: Edge) => {
+    if (!nodes.has(from) || !nodes.has(edge.to)) return;
+    edges.get(from)!.push(edge);
+  };
+
+  for (const line of lines) {
+    const routeKey = `${line.mode}:${line.summary.route_id}`;
+    routes.set(routeKey, line.summary);
+    for (const variant of line.variants) {
+      const ordered = variant.stopIds
+        .map((stopId) => line.stopNodes.get(stopId))
+        .filter((id): id is string => Boolean(id));
+      for (let index = 0; index < ordered.length - 1; index += 1) {
+        const from = ordered[index];
+        const to = ordered[index + 1];
+        // A loop may revisit one node. Keeping the self-edge is harmless and
+        // lets the variant remain a faithful directed sequence.
+        addEdge(from, {
+          to,
+          kind: "ride",
+          routeKey,
+          routeId: line.summary.route_id,
+          mode: line.mode,
+          stopCount: 1,
+        });
+      }
+    }
+  }
+
+  const radius = options.walkingRadiusM ?? DEFAULT_WALKING_RADIUS_M;
+  const cellSize = radius / 111_000;
+  const buckets = new Map<string, string[]>();
+  const cell = (node: RoutingNode) => [
+    Math.floor(node.lat / cellSize),
+    Math.floor(node.lon / cellSize),
+  ] as const;
+  for (const node of nodes.values()) {
+    const [lat, lon] = cell(node);
+    const key = `${lat}:${lon}`;
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(node.id);
+    buckets.set(key, bucket);
+  }
+
+  for (const node of nodes.values()) {
+    const [latCell, lonCell] = cell(node);
+    for (let lat = latCell - 1; lat <= latCell + 1; lat += 1) {
+      for (let lon = lonCell - 1; lon <= lonCell + 1; lon += 1) {
+        for (const candidateId of buckets.get(`${lat}:${lon}`) ?? []) {
+          if (candidateId <= node.id) continue;
+          const candidate = nodes.get(candidateId)!;
+          const distanceM = haversine(
+            node.lat,
+            node.lon,
+            candidate.lat,
+            candidate.lon,
+          );
+          if (distanceM > radius) continue;
+          addEdge(node.id, { to: candidate.id, kind: "walk", distanceM, stopCount: 0 });
+          addEdge(candidate.id, { to: node.id, kind: "walk", distanceM, stopCount: 0 });
+        }
+      }
+    }
+  }
+
+  return { nodes, edges, routes };
+}
+
+interface QueueEntry {
+  state: string;
+  node: string;
+  routeKey: string | null;
+  score: number;
+}
+
+/** Small binary heap used by Dijkstra. */
+class MinHeap {
+  private values: QueueEntry[] = [];
+
+  get length() {
+    return this.values.length;
+  }
+
+  push(value: QueueEntry) {
+    this.values.push(value);
+    let index = this.values.length - 1;
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      if (this.values[parent].score <= value.score) break;
+      this.values[index] = this.values[parent];
+      index = parent;
+    }
+    this.values[index] = value;
+  }
+
+  pop(): QueueEntry | undefined {
+    const top = this.values[0];
+    const last = this.values.pop();
+    if (!top || !last || this.values.length === 0) return top;
+    let index = 0;
+    while (true) {
+      const left = index * 2 + 1;
+      if (left >= this.values.length) break;
+      const right = left + 1;
+      const child =
+        right < this.values.length &&
+        this.values[right].score < this.values[left].score
+          ? right
+          : left;
+      if (this.values[child].score >= last.score) break;
+      this.values[index] = this.values[child];
+      index = child;
+    }
+    this.values[index] = last;
+    return top;
+  }
+}
+
+/** Find a low-transfer journey between two station node ids. */
+export function findJourney(
+  graph: RoutingGraph,
+  fromId: string,
+  toId: string,
+  options: RoutingOptions = {},
+): Journey | null {
+  if (!graph.nodes.has(fromId) || !graph.nodes.has(toId)) return null;
+  if (fromId === toId) {
+    const station = graph.nodes.get(fromId)!;
+    return {
+      from: station,
+      to: station,
+      legs: [],
+      transfers: 0,
+      rideStops: 0,
+      walkingMeters: 0,
+    };
+  }
+
+  const start = stateKey(fromId, null);
+  const distances = new Map<string, number>([[start, 0]]);
+  const previous = new Map<string, { state: string; edge: Edge }>();
+  const states = new Map<string, { node: string; routeKey: string | null }>([
+    [start, { node: fromId, routeKey: null }],
+  ]);
+  const queue = new MinHeap();
+  queue.push({ state: start, node: fromId, routeKey: null, score: 0 });
+  let destination: string | null = null;
+
+  while (queue.length) {
+    const current = queue.pop()!;
+    if (current.score !== distances.get(current.state)) continue;
+    if (current.node === toId) {
+      destination = current.state;
+      break;
+    }
+
+    for (const edge of graph.edges.get(current.node) ?? []) {
+      if (
+        edge.kind === "walk" &&
+        edge.distanceM > (options.walkingRadiusM ?? DEFAULT_WALKING_RADIUS_M)
+      ) {
+        continue;
+      }
+      const nextRoute = edge.kind === "ride" ? edge.routeKey : current.routeKey;
+      const transfer =
+        edge.kind === "ride" &&
+        current.routeKey !== null &&
+        current.routeKey !== edge.routeKey;
+      const cost =
+        edge.kind === "walk"
+          ? WALK_PENALTY + edge.distanceM / 100
+          : edge.stopCount + (transfer ? TRANSFER_PENALTY : 0);
+      const nextState = stateKey(edge.to, nextRoute);
+      const nextDistance = current.score + cost;
+      if (nextDistance >= (distances.get(nextState) ?? Infinity)) continue;
+      distances.set(nextState, nextDistance);
+      states.set(nextState, { node: edge.to, routeKey: nextRoute });
+      previous.set(nextState, { state: current.state, edge });
+      queue.push({
+        state: nextState,
+        node: edge.to,
+        routeKey: nextRoute,
+        score: nextDistance,
+      });
+    }
+  }
+
+  if (!destination) return null;
+  const steps: { from: string; to: string; edge: Edge }[] = [];
+  for (let state = destination; state !== start; ) {
+    const prior = previous.get(state);
+    if (!prior) return null;
+    const current = states.get(state)!;
+    const before = states.get(prior.state)!;
+    steps.push({ from: before.node, to: current.node, edge: prior.edge });
+    state = prior.state;
+  }
+  steps.reverse();
+
+  const legs: JourneyLeg[] = [];
+  let transfers = 0;
+  let rideStops = 0;
+  let walkingMeters = 0;
+  for (const step of steps) {
+    const from = graph.nodes.get(step.from)!;
+    const to = graph.nodes.get(step.to)!;
+    const previousLeg = legs.at(-1);
+    if (step.edge.kind === "walk") {
+      walkingMeters += step.edge.distanceM;
+      if (previousLeg?.kind === "ride") transfers += 1;
+      legs.push({ kind: "walk", from, to, distanceM: step.edge.distanceM });
+      continue;
+    }
+    rideStops += 1;
+    if (
+      previousLeg?.kind === "ride" &&
+      previousLeg.routeId === step.edge.routeId &&
+      previousLeg.mode === step.edge.mode
+    ) {
+      previousLeg.stops.push(to);
+    } else {
+      if (previousLeg?.kind === "ride") transfers += 1;
+      const route = graph.routes.get(step.edge.routeKey);
+      legs.push({
+        kind: "ride",
+        mode: step.edge.mode,
+        routeId: step.edge.routeId,
+        routeShortName: route?.route_short_name ?? step.edge.routeId,
+        routeLongName: route?.route_long_name ?? step.edge.routeId,
+        color: route?.route_color ?? "808080",
+        stops: [from, to],
+      });
+    }
+  }
+
+  const rideLegs = legs.filter((leg): leg is RideLeg => leg.kind === "ride").length;
+  return {
+    from: graph.nodes.get(fromId)!,
+    to: graph.nodes.get(toId)!,
+    legs,
+    // A transfer is a change between ride legs. Walking before the first ride
+    // is access, not a transit transfer.
+    transfers: Math.max(0, rideLegs - 1),
+    rideStops,
+    walkingMeters: Math.round(walkingMeters),
+  };
+}
+
+/** Convert a station + route detail into the compact line input. */
+export function routingLine(
+  mode: TransitMode,
+  summary: RouteSummary,
+  variants: RouteVariant[],
+  stopNodes: ReadonlyMap<string, string>,
+): RoutingLine {
+  return { mode, summary, variants, stopNodes };
+}
+
+export { nodeKey };
