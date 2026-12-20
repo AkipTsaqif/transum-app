@@ -141,8 +141,8 @@ export function RoutingPanel({
   };
 
   return (
-    <section className={`${floating ? "w-full max-w-sm overflow-hidden border border-white/15 bg-jakarta shadow-2xl" : "border-b border-white/10 px-4 py-3"}`} aria-labelledby="routing-title">
-      <div className="mb-2 flex items-center justify-between">
+    <section className={`${floating ? "flex max-h-[calc(100vh-1.5rem)] min-h-0 w-full max-w-sm flex-col overflow-hidden rounded-lg bg-jakarta/95 text-white shadow-xl ring-1 ring-white/10 backdrop-blur-sm" : "border-b border-white/10 px-4 py-3"}`} aria-labelledby="routing-title">
+      <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
         {floating && onClose ? (
           <button type="button" onClick={onClose} className="mr-2 inline-flex items-center gap-1 text-xs text-white/60 hover:text-white">
             <ArrowLeft className="h-3.5 w-3.5" /> Kembali
@@ -154,7 +154,7 @@ export function RoutingPanel({
           {floating && onClose ? <button type="button" onClick={onClose} aria-label="Tutup pencarian perjalanan" className="text-white/50 hover:text-white"><X className="h-4 w-4" /></button> : null}
         </div>
       </div>
-      <div className="space-y-2">
+      <div className={`${floating ? "min-h-0 flex-1 overflow-y-auto px-3 pb-3" : ""} space-y-2`}>
         {(["from", "to"] as const).map((side) => {
           const selected = side === "from" ? from : to;
           return (
