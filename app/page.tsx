@@ -62,7 +62,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type { TransitMode } from "@/lib/gtfs";
-import type { Journey } from "@/utils/routing";
+import type { Journey, JourneyLeg } from "@/utils/routing";
 
 /** A station search hit plus the dataset it came from. */
 type ModeStopHit = StationSearchHit & { mode: TransitMode };
@@ -979,6 +979,35 @@ export default function Index() {
   // separate from `layers`: the map frames `layers` and nothing else, so a
   // preview never moves the camera. Hidden once the route is actually
   // selected and loaded -- the real layer takes over without a gap.
+  const routingStops: RouteStop[] = useMemo(() => {
+    if (!journey) return [];
+    const out: RouteStop[] = [];
+    const seen = new Set<string>();
+    const add = (stop: Journey["from"]) => {
+      if (seen.has(stop.id)) return;
+      seen.add(stop.id);
+      out.push({
+        stop_id: stop.id,
+        stop_name: stop.name,
+        stop_lat: stop.lat,
+        stop_lon: stop.lon,
+        sequence: out.length + 1,
+      });
+    };
+    add(journey.from);
+    for (const leg of journey.legs) {
+      if (leg.kind === "ride") {
+        add(leg.stops[0]);
+        add(leg.stops.at(-1)!);
+      } else {
+        add(leg.from);
+        add(leg.to);
+      }
+    }
+    add(journey.to);
+    return out;
+  }, [journey]);
+
   const routingLayers: DrawnLayer[] = useMemo(() => {
     if (!journey) return [];
     return journey.legs
@@ -1617,7 +1646,7 @@ export default function Index() {
           }
           allModes={isAll}
           forcePins={previewEnds.length > 0}
-          routeStops={pinStops}
+          routeStops={routingStops.length ? routingStops : pinStops}
           overview={overview}
           overviewFitRequest={overviewFitRequest}
           allStops={allStops}
