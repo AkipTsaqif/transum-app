@@ -1,0 +1,197 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { TransitMode } from "@/lib/gtfs";
+import type { Journey, JourneyLeg } from "@/utils/routing";
+import type { StationSearchHit } from "@/utils/types/gtfs";
+import { ArrowRight, ArrowUpDown, Footprints, LoaderCircle, TrainFront } from "lucide-react";
+import { useEffect, useState } from "react";
+
+interface PickedStation extends StationSearchHit {
+  mode: TransitMode;
+  id: string;
+}
+
+const modeNames: Record<TransitMode, string> = {
+  gtfs: "TransJakarta",
+  krl: "KRL",
+  mrt: "MRT Jakarta",
+  lrt: "LRT Jakarta",
+  lrtj: "LRT Jabodebek",
+  "bdg-kci": "KAI Commuter",
+  "bdg-kai": "KA Feeder",
+  "bdg-mjt": "Metro Jabar Trans",
+  "bdg-tmb": "Trans Metro Bandung",
+  "bdg-damri": "DAMRI",
+  "bdg-angkot": "Angkot",
+};
+
+function stopLabel(stop: PickedStation | null) {
+  return stop ? `${stop.name} · ${modeNames[stop.mode]}` : "Pilih halte atau stasiun";
+}
+
+export function RoutingPanel({
+  modes,
+  onJourney,
+}: {
+  modes: readonly TransitMode[];
+  onJourney?: (journey: Journey | null) => void;
+}) {
+  const [from, setFrom] = useState<PickedStation | null>(null);
+  const [to, setTo] = useState<PickedStation | null>(null);
+  const [active, setActive] = useState<"from" | "to">("from");
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<(StationSearchHit & { mode: TransitMode; id?: string })[]>([]);
+  const [journey, setJourney] = useState<Journey | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (query.trim().length < 2) {
+      setHits([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void Promise.all(
+        modes.map(async (mode) => {
+          const response = await fetch(`/api/${mode}/search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+          if (!response.ok) return [];
+          const data = (await response.json()) as StationSearchHit[];
+          return data.map((hit) => ({ ...hit, mode }));
+        }),
+      )
+        .then((parts) => setHits(parts.flat().slice(0, 12)))
+        .catch(() => {
+          if (!controller.signal.aborted) setHits([]);
+        });
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [modes, query]);
+
+  const choose = (hit: StationSearchHit & { mode: TransitMode }) => {
+      const picked = { ...hit, id: hit.id };
+    if (active === "from") setFrom(picked);
+    else setTo(picked);
+    setQuery("");
+    setHits([]);
+  };
+
+  const swap = () => {
+    setFrom(to);
+    setTo(from);
+    setJourney(null);
+    setError(null);
+    onJourney?.(null);
+  };
+
+  const route = async () => {
+    if (!from || !to) return;
+    setLoading(true);
+    setError(null);
+    setJourney(null);
+    onJourney?.(null);
+    try {
+      const params = new URLSearchParams({
+        fromMode: from.mode,
+        fromId: from.id,
+        toMode: to.mode,
+        toId: to.id,
+      });
+      const response = await fetch(`/api/routing?${params}`);
+      const payload = (await response.json()) as Journey & { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Rute tidak ditemukan.");
+      setJourney(payload);
+      onJourney?.(payload);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal mencari rute.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <section className="border-b border-white/10 px-4 py-3" aria-labelledby="routing-title">
+      <div className="mb-2 flex items-center justify-between">
+        <h2 id="routing-title" className="font-pt-sans text-sm font-bold">Cari perjalanan</h2>
+        <span className="text-[11px] text-white/45">berbasis rute Transum</span>
+      </div>
+      <div className="space-y-2">
+        {(["from", "to"] as const).map((side) => {
+          const selected = side === "from" ? from : to;
+          return (
+            <button
+              key={side}
+              type="button"
+              onClick={() => { setActive(side); setQuery(""); setHits([]); }}
+              className={`flex w-full items-center gap-2 border px-3 py-2 text-left text-xs transition-colors ${active === side ? "border-white/60 bg-white/15" : "border-white/15 bg-white/5 hover:bg-white/10"}`}
+              aria-label={side === "from" ? "Pilih asal" : "Pilih tujuan"}
+            >
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${side === "from" ? "bg-emerald-300" : "bg-rose-300"}`} />
+              <span className={selected ? "text-white" : "text-white/50"}>{stopLabel(selected)}</span>
+            </button>
+          );
+        })}
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={active === "from" ? "Cari halte asal..." : "Cari stasiun tujuan..."}
+          aria-label="Cari halte atau stasiun untuk routing"
+          className="border-white/20 bg-white/10 text-white placeholder:text-white/40 focus-visible:ring-white/40 focus-visible:ring-offset-jakarta"
+        />
+        {hits.length > 0 && (
+          <div className="max-h-48 overflow-y-auto border border-white/15 bg-white/10" role="listbox">
+            {hits.map((hit) => (
+              <button key={`${hit.mode}:${hit.name}:${hit.lat}:${hit.lon}`} type="button" onClick={() => choose(hit)} className="block w-full px-3 py-2 text-left text-xs text-white hover:bg-white/15">
+                <span className="block">{hit.name}</span>
+                <span className="text-white/45">{modeNames[hit.mode]} · {hit.routeCount} rute</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <Button type="button" onClick={swap} disabled={!from && !to} variant="outline" size="icon" className="h-9 w-9 shrink-0 border-white/20 bg-white/10 text-white hover:bg-white/20" aria-label="Tukar asal dan tujuan" title="Tukar asal dan tujuan">
+            <ArrowUpDown className="h-4 w-4" />
+          </Button>
+          <Button type="button" onClick={() => void route()} disabled={!from || !to || loading} className="h-9 flex-1 bg-white text-jakarta hover:bg-white/90">
+            {loading ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
+            Cari rute
+          </Button>
+        </div>
+      </div>
+      {error && <p className="mt-2 text-xs text-rose-200" role="alert">{error}</p>}
+      {journey && <JourneyResult journey={journey} />}
+    </section>
+  );
+}
+
+function JourneyResult({ journey }: { journey: Journey }) {
+  return (
+    <div className="mt-3 border-t border-white/10 pt-3" aria-live="polite">
+      <div className="mb-2 flex items-center justify-between text-[11px] text-white/55">
+        <span>{journey.transfers} kali transit · ±{journey.durationMinutes} menit</span>
+        <span>{journey.rideStops} halte · jalan {journey.walkingMeters} m</span>
+      </div>
+      <div className="space-y-2">
+        {journey.legs.map((leg, index) => <JourneyLegView key={`${leg.kind}:${index}`} leg={leg} />)}
+      </div>
+    </div>
+  );
+}
+
+function JourneyLegView({ leg }: { leg: JourneyLeg }) {
+  if (leg.kind === "walk") {
+    return <div className="flex items-center gap-2 text-xs text-white/65"><Footprints className="h-4 w-4" />Jalan kaki sekitar {Math.round(leg.distanceM)} m · {leg.durationMinutes ?? 1} menit</div>;
+  }
+  return (
+    <div className="border-l-2 pl-3" style={{ borderColor: `#${leg.color}` }}>
+      <div className="flex items-center gap-2 text-xs font-bold text-white"><TrainFront className="h-4 w-4" />{leg.routeShortName} · {modeNames[leg.mode]}</div>
+      <div className="mt-1 text-[11px] text-white/60">{leg.stops[0]?.name} → {leg.stops.at(-1)?.name}</div>
+      <div className="text-[11px] text-white/45">{leg.stops.length - 1} halte</div>
+    </div>
+  );
+}

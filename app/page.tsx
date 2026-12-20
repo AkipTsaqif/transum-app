@@ -2,6 +2,7 @@
 
 import MainMapComponent, { type DrawnLayer } from "@/components/map/main-map";
 import { LiveControl, LiveBusCard } from "@/components/live/live-control";
+import { RoutingPanel } from "@/components/routing/routing-panel";
 import { useTransjakartaLive } from "@/hooks/use-transjakarta-live";
 import type { LiveBounds } from "@/utils/types/live";
 import { Input } from "@/components/ui/input";
@@ -61,6 +62,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type { TransitMode } from "@/lib/gtfs";
+import type { Journey } from "@/utils/routing";
 
 /** A station search hit plus the dataset it came from. */
 type ModeStopHit = StationSearchHit & { mode: TransitMode };
@@ -224,6 +226,7 @@ export default function Index() {
   // Cross-system transfers for the open station: stops of another service
   // within a short walk. Empty until the station resolves.
   const [connections, setConnections] = useState<NearbyConnection[]>([]);
+  const [journey, setJourney] = useState<Journey | null>(null);
   // Other operators calling at the SAME platforms, not a walk away.
   const [samePlace, setSamePlace] = useState<SamePlaceService[]>([]);
   // True once "tampilkan rute" has been pressed: the sidebar panel and the
@@ -305,6 +308,7 @@ export default function Index() {
       setStation(null);
       setStationMode(null);
       setConnections([]);
+      setJourney(null);
       setStationAnchor(null);
       setStationRoutes([]);
       setStationError(null);
@@ -975,6 +979,25 @@ export default function Index() {
   // separate from `layers`: the map frames `layers` and nothing else, so a
   // preview never moves the camera. Hidden once the route is actually
   // selected and loaded -- the real layer takes over without a gap.
+  const routingLayers: DrawnLayer[] = useMemo(() => {
+    if (!journey) return [];
+    return journey.legs
+      .filter((leg): leg is Extract<Journey["legs"][number], { kind: "ride" }> => leg.kind === "ride")
+      .filter((leg) => leg.geometry?.length)
+      .map((leg, index) => ({
+        id: `journey-${index}-${leg.mode}-${leg.routeId}`,
+        color: leg.routeColor ?? leg.color,
+        geometry: {
+          type: "FeatureCollection" as const,
+          features: leg.geometry!.map((coordinates, shapeIndex) => ({
+            type: "Feature" as const,
+            properties: { shape_id: `journey-${index}-${shapeIndex}` },
+            geometry: { type: "LineString" as const, coordinates },
+          })),
+        },
+      }));
+  }, [journey]);
+
   const previewLayer: DrawnLayer | null = useMemo(() => {
     if (stationExpanded) return null;
     if (!hoverDetail || hoverDetail.route_id !== hoverRouteId) return null;
@@ -1291,7 +1314,9 @@ export default function Index() {
               setPickedBus(null);
             }}
           />
-        )}        <div className="flex w-full grow flex-col overflow-hidden">
+        )}
+        <RoutingPanel modes={viewModes} onJourney={setJourney} />
+        <div className="flex w-full grow flex-col overflow-hidden">
           <div className="px-4 pb-3 md:p-4">
             {/*
                           The sidebar is always dark navy, so the input cannot
@@ -1560,7 +1585,7 @@ export default function Index() {
           liveSelectedRouteId={liveRouteId}
           liveSelectedDetail={liveRouteId ? detail : null}
           onLiveVehicleClick={pickBus}
-          layers={layers}
+          layers={routingLayers.length ? routingLayers : layers}
           previewLayer={previewLayer}
           connections={connections}
           leftInset={

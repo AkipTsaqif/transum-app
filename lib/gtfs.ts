@@ -9,6 +9,12 @@ import type {
   StationRoute,
   StationSearchHit,
 } from "@/utils/types/gtfs";
+import {
+  buildRoutingGraph,
+  type RoutingGraph,
+  type RoutingLine,
+  type RoutingStation,
+} from "@/utils/routing";
 
 /**
  * Which baked dataset to read. All share one file layout, so everything
@@ -267,6 +273,7 @@ export async function searchStations(
     if (idx === -1) continue;
 
     hits.push({
+      id: s.id,
       name: s.name,
       lat: s.lat,
       lon: s.lon,
@@ -363,5 +370,109 @@ export async function getSyncMeta(mode: TransitMode = "gtfs") {
     );
   } catch {
     return null;
+  }
+}
+
+const routingCache = new Map<string, Promise<RoutingGraph>>();
+
+const routingDistance = (
+  a: { lat: number; lon: number },
+  b: { lat: number; lon: number },
+) =>
+  Math.hypot(
+    (a.lon - b.lon) * 111_320 * Math.cos(((a.lat + b.lat) * Math.PI) / 360),
+    (a.lat - b.lat) * 110_540,
+  );
+
+/**
+ * Load the baked network into the routing graph once per mode combination.
+ * Route details are read only on the first routing request; later requests
+ * reuse the in-process graph and do not rescan the JSON files.
+ */
+export async function getRoutingGraph(
+  modes: readonly TransitMode[],
+  walkingRadiusM = 500,
+): Promise<RoutingGraph> {
+  const uniqueModes = [...new Set(modes)].sort();
+  const cacheKey = `${uniqueModes.join(",")}:${walkingRadiusM}`;
+  const cached = routingCache.get(cacheKey);
+  if (cached) return cached;
+
+  const loading = (async () => {
+    const stationsByMode = await Promise.all(
+      uniqueModes.map(async (mode) => ({
+        mode,
+        entries: [...(await getStationIndex(mode)).values()],
+      })),
+    );
+    const stations: RoutingStation[] = stationsByMode.flatMap(
+      ({ mode, entries }) =>
+        entries.map((entry) => ({
+          id: `${mode}:${entry.id}`,
+          mode,
+          name: entry.name,
+          lat: entry.lat,
+          lon: entry.lon,
+        })),
+    );
+
+    const lines: RoutingLine[] = [];
+    for (const { mode, entries } of stationsByMode) {
+      const routeSummaries = await getRouteIndex(mode);
+      const candidatesByRoute = new Map(
+        routeSummaries.map((route) => [
+          route.route_id,
+          entries.filter((entry) => entry.routes.includes(route.route_id)),
+        ]),
+      );
+
+      for (const summary of routeSummaries) {
+        const detail = await getRouteDetail(summary.route_id, mode);
+        if (!detail) continue;
+        const candidates = candidatesByRoute.get(summary.route_id) ?? [];
+        const stopNodes = new Map<string, string>();
+        for (const stop of detail.stops) {
+          let best: StationIndexEntry | undefined;
+          let bestDistance = Infinity;
+          for (const candidate of candidates) {
+            const distance = routingDistance(candidate, {
+              lat: stop.stop_lat,
+              lon: stop.stop_lon,
+            });
+            if (distance < bestDistance) {
+              best = candidate;
+              bestDistance = distance;
+            }
+          }
+          // Keep a malformed or stale station index from deleting a whole
+          // route. A synthetic node remains routable but cannot create a
+          // false walking transfer because it uses the real stop coordinates.
+          const nodeId = best
+            ? `${mode}:${best.id}`
+            : `${mode}:stop:${encodeURIComponent(stop.stop_id)}`;
+          if (!best) {
+            stations.push({
+              id: nodeId,
+              mode,
+              name: stop.stop_name,
+              lat: stop.stop_lat,
+              lon: stop.stop_lon,
+            });
+          }
+          stopNodes.set(stop.stop_id, nodeId);
+        }
+        lines.push({ mode, summary, variants: detail.variants, stopNodes });
+      }
+    }
+
+    return buildRoutingGraph(stations, lines, { walkingRadiusM });
+  })();
+
+  routingCache.set(cacheKey, loading);
+  try {
+    return await loading;
+  } catch (error) {
+    routingCache.delete(cacheKey);
+    throw error;
   }
 }
