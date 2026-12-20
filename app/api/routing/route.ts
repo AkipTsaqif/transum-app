@@ -68,9 +68,10 @@ export async function GET(request: Request) {
         if (leg.kind !== "ride") return;
         const detail = await getRouteDetail(leg.routeId, leg.mode);
         if (!detail) return;
-        const shapes = new Set<string>();
-        for (const variant of detail.variants) {
-          if (variant.kind === "utama") shapes.add(variant.shape_id);
+        const shapes = new Set(leg.shapeIds ?? []);
+        if (!shapes.size && leg.variantTripId) {
+          const variant = detail.variants.find((item) => item.trip_id === leg.variantTripId);
+          if (variant) shapes.add(variant.shape_id);
         }
         leg.geometry = [...shapes]
           .map((shapeId) => detail.geometryByShape[shapeId])

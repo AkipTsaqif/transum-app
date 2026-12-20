@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import type { TransitMode } from "@/lib/gtfs";
 import type { Journey, JourneyLeg } from "@/utils/routing";
 import type { StationSearchHit } from "@/utils/types/gtfs";
-import { ArrowRight, Footprints, LoaderCircle, TrainFront } from "lucide-react";
+import { ArrowRight, ArrowUpDown, Footprints, LoaderCircle, TrainFront } from "lucide-react";
 import { useEffect, useState } from "react";
 
 interface PickedStation extends StationSearchHit {
@@ -81,6 +81,14 @@ export function RoutingPanel({
     setHits([]);
   };
 
+  const swap = () => {
+    setFrom(to);
+    setTo(from);
+    setJourney(null);
+    setError(null);
+    onJourney?.(null);
+  };
+
   const route = async () => {
     if (!from || !to) return;
     setLoading(true);
@@ -145,10 +153,15 @@ export function RoutingPanel({
             ))}
           </div>
         )}
-        <Button type="button" onClick={() => void route()} disabled={!from || !to || loading} className="h-9 w-full bg-white text-jakarta hover:bg-white/90">
-          {loading ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
-          Cari rute
-        </Button>
+        <div className="flex gap-2">
+          <Button type="button" onClick={swap} disabled={!from && !to} variant="outline" size="icon" className="h-9 w-9 shrink-0 border-white/20 bg-white/10 text-white hover:bg-white/20" aria-label="Tukar asal dan tujuan" title="Tukar asal dan tujuan">
+            <ArrowUpDown className="h-4 w-4" />
+          </Button>
+          <Button type="button" onClick={() => void route()} disabled={!from || !to || loading} className="h-9 flex-1 bg-white text-jakarta hover:bg-white/90">
+            {loading ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
+            Cari rute
+          </Button>
+        </div>
       </div>
       {error && <p className="mt-2 text-xs text-rose-200" role="alert">{error}</p>}
       {journey && <JourneyResult journey={journey} />}
@@ -160,7 +173,7 @@ function JourneyResult({ journey }: { journey: Journey }) {
   return (
     <div className="mt-3 border-t border-white/10 pt-3" aria-live="polite">
       <div className="mb-2 flex items-center justify-between text-[11px] text-white/55">
-        <span>{journey.transfers} kali transit</span>
+        <span>{journey.transfers} kali transit · ±{journey.durationMinutes} menit</span>
         <span>{journey.rideStops} halte · jalan {journey.walkingMeters} m</span>
       </div>
       <div className="space-y-2">
@@ -172,7 +185,7 @@ function JourneyResult({ journey }: { journey: Journey }) {
 
 function JourneyLegView({ leg }: { leg: JourneyLeg }) {
   if (leg.kind === "walk") {
-    return <div className="flex items-center gap-2 text-xs text-white/65"><Footprints className="h-4 w-4" />Jalan kaki sekitar {Math.round(leg.distanceM)} m</div>;
+    return <div className="flex items-center gap-2 text-xs text-white/65"><Footprints className="h-4 w-4" />Jalan kaki sekitar {Math.round(leg.distanceM)} m · {leg.durationMinutes ?? 1} menit</div>;
   }
   return (
     <div className="border-l-2 pl-3" style={{ borderColor: `#${leg.color}` }}>

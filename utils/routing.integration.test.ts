@@ -44,8 +44,13 @@ test("the baked Transjakarta graph routes between real route-1 stops", () => {
   });
 
   assert.ok(journey);
-  assert.equal(journey.legs.some((leg) => leg.kind === "ride" && leg.routeId === "1"), true);
+  const ride = journey.legs.find((leg) => leg.kind === "ride");
+  assert.ok(ride);
+  assert.equal(ride.routeId, "1");
+  assert.ok(ride.variantTripId);
+  assert.deepEqual(ride.shapeIds, [ride.shapeIds?.[0]]);
   assert.ok(journey.rideStops > 1);
+  assert.ok(journey.durationMinutes > 0);
 });
 
 test("graph keeps mode-qualified nodes separate when route ids overlap", () => {

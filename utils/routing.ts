@@ -26,6 +26,8 @@ type RideEdge = {
   routeKey: string;
   routeId: string;
   mode: TransitMode;
+  variantTripId: string;
+  shapeId: string;
   stopCount: 1;
 };
 
@@ -58,6 +60,11 @@ export interface RideLeg {
   geometry?: [number, number][][];
   /** Stable route colour from the baked route summary. */
   routeColor?: string;
+  /** Variant selected by the graph; used to draw only the travelled shape. */
+  variantTripId?: string;
+  shapeIds?: string[];
+  /** Static estimate, not a live timetable prediction. */
+  durationMinutes?: number;
 }
 
 export interface WalkLeg {
@@ -65,6 +72,7 @@ export interface WalkLeg {
   from: JourneyStop;
   to: JourneyStop;
   distanceM: number;
+  durationMinutes?: number;
 }
 
 export type JourneyLeg = RideLeg | WalkLeg;
@@ -76,6 +84,8 @@ export interface Journey {
   transfers: number;
   rideStops: number;
   walkingMeters: number;
+  /** Static estimate from stop counts, mode averages and walking distance. */
+  durationMinutes: number;
 }
 
 export interface RoutingOptions {
@@ -153,6 +163,8 @@ export function buildRoutingGraph(
           routeKey,
           routeId: line.summary.route_id,
           mode: line.mode,
+          variantTripId: variant.trip_id,
+          shapeId: variant.shape_id,
           stopCount: 1,
         });
       }
@@ -265,6 +277,7 @@ export function findJourney(
       transfers: 0,
       rideStops: 0,
       walkingMeters: 0,
+      durationMinutes: 0,
     };
   }
 
@@ -333,23 +346,40 @@ export function findJourney(
   let transfers = 0;
   let rideStops = 0;
   let walkingMeters = 0;
+  let rideMinutes = 0;
+  let walkMinutes = 0;
   for (const step of steps) {
     const from = graph.nodes.get(step.from)!;
     const to = graph.nodes.get(step.to)!;
     const previousLeg = legs.at(-1);
     if (step.edge.kind === "walk") {
       walkingMeters += step.edge.distanceM;
+      walkMinutes += step.edge.distanceM / 80 / 60;
       if (previousLeg?.kind === "ride") transfers += 1;
-      legs.push({ kind: "walk", from, to, distanceM: step.edge.distanceM });
+      legs.push({
+        kind: "walk",
+        from,
+        to,
+        distanceM: step.edge.distanceM,
+        durationMinutes: Math.max(1, Math.ceil(step.edge.distanceM / 80 / 60)),
+      });
       continue;
     }
     rideStops += 1;
+    rideMinutes += step.edge.mode === "gtfs" || step.edge.mode.startsWith("bdg-") ? 2.5 : 3;
     if (
       previousLeg?.kind === "ride" &&
       previousLeg.routeId === step.edge.routeId &&
       previousLeg.mode === step.edge.mode
     ) {
       previousLeg.stops.push(to);
+      previousLeg.durationMinutes = (previousLeg.durationMinutes ?? 0) + (step.edge.mode === "gtfs" || step.edge.mode.startsWith("bdg-") ? 2.5 : 3);
+      if (previousLeg.variantTripId !== step.edge.variantTripId) {
+        previousLeg.variantTripId = step.edge.variantTripId;
+      }
+      if (!previousLeg.shapeIds?.includes(step.edge.shapeId)) {
+        previousLeg.shapeIds = [...(previousLeg.shapeIds ?? []), step.edge.shapeId];
+      }
     } else {
       if (previousLeg?.kind === "ride") transfers += 1;
       const route = graph.routes.get(step.edge.routeKey);
@@ -361,6 +391,9 @@ export function findJourney(
         routeLongName: route?.route_long_name ?? step.edge.routeId,
         color: route?.route_color ?? "808080",
         routeColor: route?.route_color,
+        variantTripId: step.edge.variantTripId,
+        shapeIds: [step.edge.shapeId],
+        durationMinutes: step.edge.mode === "gtfs" || step.edge.mode.startsWith("bdg-") ? 2.5 : 3,
         stops: [from, to],
       });
     }
@@ -376,6 +409,7 @@ export function findJourney(
     transfers: Math.max(0, rideLegs - 1),
     rideStops,
     walkingMeters: Math.round(walkingMeters),
+    durationMinutes: Math.max(1, Math.ceil(rideMinutes + walkMinutes)),
   };
 }
 

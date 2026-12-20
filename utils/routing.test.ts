@@ -73,6 +73,7 @@ test("findJourney follows one service and groups its ride into one leg", () => {
   assert.equal(journey.legs.length, 1);
   assert.equal(journey.legs[0].kind, "ride");
   assert.equal(journey.legs[0].routeId, "R1");
+  assert.equal(journey.legs[0].variantTripId, "R1-forward");
   assert.deepEqual(journey.legs[0].stops.map((stop) => stop.id), [
     "gtfs:A",
     "gtfs:B",
@@ -96,6 +97,7 @@ test("findJourney chooses a transfer and reports two ride legs", () => {
 
   assert.ok(journey);
   assert.equal(journey.transfers, 1);
+  assert.ok(journey.durationMinutes > 0);
   assert.deepEqual(
     journey.legs.filter((leg) => leg.kind === "ride").map((leg) => leg.routeId),
     ["R1", "R2"],
@@ -124,6 +126,8 @@ test("walking transfer connects nearby services but rejects distant nodes", () =
   assert.ok(walkJourney);
   assert.equal(walkJourney.legs.some((leg) => leg.kind === "walk"), true);
   assert.equal(walkJourney.transfers, 0);
+  assert.ok(walkJourney.legs.some((leg) => leg.kind === "walk" && (leg.durationMinutes ?? 0) > 0));
+  assert.ok(walkJourney.durationMinutes > 0);
 
   assert.equal(findJourney(graph, "gtfs:A", "gtfs:D", { walkingRadiusM: 10 }), null);
 });
