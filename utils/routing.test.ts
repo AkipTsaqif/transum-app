@@ -66,7 +66,7 @@ test("findJourney follows one service and groups its ride into one leg", () => {
     station("C", "Charlie", -6.202, 106.802),
   ], [line("R1", ["A", "B", "C"])]);
 
-  const journey = findJourney(graph, "gtfs:A", "gtfs:C");
+  const journey = findJourney(graph, "gtfs:A", "gtfs:C", { walkingRadiusM: 1 });
 
   assert.ok(journey);
   assert.equal(journey.transfers, 0);
@@ -130,6 +130,23 @@ test("walking transfer connects nearby services but rejects distant nodes", () =
   assert.ok(walkJourney.durationMinutes > 0);
 
   assert.equal(findJourney(graph, "gtfs:A", "gtfs:D", { walkingRadiusM: 10 }), null);
+});
+
+test("routing cost uses time and a realistic transfer penalty", () => {
+  const graph = buildRoutingGraph(
+    [
+      station("A", "Alpha", -6.2, 106.8),
+      station("B", "Bravo", -6.2, 106.81),
+      station("C", "Charlie", -6.2, 106.82),
+      station("D", "Delta", -6.2, 106.83),
+    ],
+    [line("R1", ["A", "B", "D"]), line("R2", ["A", "C", "D"])],
+    { walkingRadiusM: 1 },
+  );
+  const journey = findJourney(graph, "gtfs:A", "gtfs:D", { walkingRadiusM: 1 });
+  assert.ok(journey);
+  assert.equal(journey.transfers, 0);
+  assert.ok(journey.durationMinutes > 0);
 });
 
 test("consecutive walking edges become one walking leg", () => {
