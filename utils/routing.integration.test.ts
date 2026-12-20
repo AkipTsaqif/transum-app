@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { buildRoutingGraph, findJourney, type RoutingLine, type RoutingStation } from "./routing";
 import type { RouteDetail, RouteSummary, StationIndexEntry } from "./types/gtfs";
+import { getRoutingGraph } from "../lib/gtfs";
 import type { TransitMode } from "../lib/gtfs";
 
 const root = path.join(process.cwd(), "data");
@@ -51,6 +52,14 @@ test("the baked Transjakarta graph routes between real route-1 stops", () => {
   assert.equal(ride.shapeIds?.length, 1);
   assert.ok(journey.rideStops > 1);
   assert.ok(journey.durationMinutes > 0);
+});
+
+test("routing graph excludes tourist bus services", async () => {
+  const graph = await getRoutingGraph(["gtfs"], 1);
+  const touristEdges = [...graph.edges.values()].flat().filter(
+    (edge) => edge.kind === "ride" && edge.routeId === "BW4",
+  );
+  assert.equal(touristEdges.length, 0);
 });
 
 test("routing graph keeps only primary route variants", async () => {

@@ -467,7 +467,11 @@ export async function getRoutingGraph(
         lines.push({
           mode,
           summary,
-          variants: detail.variants.filter((variant) => variant.kind === "utama"),
+          variants: detail.variants.filter(
+            (variant) =>
+              variant.kind === "utama" &&
+              summary.route_desc.toLowerCase() !== "bus wisata",
+          ),
           stopNodes,
         });
       }
