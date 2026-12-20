@@ -378,14 +378,22 @@ export function findJourney(
     if (step.edge.kind === "walk") {
       walkingMeters += step.edge.distanceM;
       walkMinutes += step.edge.distanceM / 80 / 60;
-      if (previousLeg?.kind === "ride") transfers += 1;
-      legs.push({
-        kind: "walk",
-        from,
-        to,
-        distanceM: step.edge.distanceM,
-        durationMinutes: Math.max(1, Math.ceil(step.edge.distanceM / 80 / 60)),
-      });
+      if (previousLeg?.kind === "walk") {
+        previousLeg.to = to;
+        previousLeg.distanceM += step.edge.distanceM;
+        previousLeg.durationMinutes = Math.max(
+          1,
+          Math.ceil(previousLeg.distanceM / 80 / 60),
+        );
+      } else {
+        legs.push({
+          kind: "walk",
+          from,
+          to,
+          distanceM: step.edge.distanceM,
+          durationMinutes: Math.max(1, Math.ceil(step.edge.distanceM / 80 / 60)),
+        });
+      }
       continue;
     }
     rideStops += 1;
