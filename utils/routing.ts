@@ -56,6 +56,8 @@ export interface RideLeg {
   stops: JourneyStop[];
   /** Optional route geometry attached by the API response layer. */
   geometry?: [number, number][][];
+  /** Stable route colour from the baked route summary. */
+  routeColor?: string;
 }
 
 export interface WalkLeg {
@@ -358,6 +360,7 @@ export function findJourney(
         routeShortName: route?.route_short_name ?? step.edge.routeId,
         routeLongName: route?.route_long_name ?? step.edge.routeId,
         color: route?.route_color ?? "808080",
+        routeColor: route?.route_color,
         stops: [from, to],
       });
     }
