@@ -56,8 +56,8 @@ export async function GET(request: Request) {
     const graph = await getRoutingGraph(modes, walkingRadiusM);
     const journey = findJourney(
       graph,
-      `${parsedFrom}:${decodeURIComponent(fromId)}`,
-      `${parsedTo}:${decodeURIComponent(toId)}`,
+      `${parsedFrom}:${fromId}`,
+      `${parsedTo}:${toId}`,
       { walkingRadiusM },
     );
     if (!journey) {
