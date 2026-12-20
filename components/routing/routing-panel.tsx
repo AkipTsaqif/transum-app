@@ -182,26 +182,31 @@ export function RoutingPanel({
           {(["from", "to"] as const).map((side, index) => {
             const selected = side === "from" ? from : to;
             const isActive = active === side;
+            const beginEdit = () => {
+              setActive(side);
+              setQuery("");
+              setHits([]);
+              if (selected) {
+                resetResults();
+                if (side === "from") setFrom(null);
+                else setTo(null);
+              }
+            };
             return (
               <div key={side} className="relative flex items-center">
                 <div
                   role="group"
                   aria-label={side === "from" ? "Pilih asal" : "Pilih tujuan"}
-                  onClick={() => { setActive(side); setHits([]); }}
+                  onClick={beginEdit}
                   className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-2 text-xs transition-colors ${isActive ? "bg-white/15" : "hover:bg-white/10"}`}
                 >
                   <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${side === "from" ? "bg-emerald-300" : "bg-rose-300"}`} />
-                  {isActive ? (
+                  {isActive && !selected ? (
                     <input
                       autoFocus
                       value={query}
-                      onChange={(event) => {
-                        if (selected) resetResults();
-                        if (side === "from") setFrom(null);
-                        else setTo(null);
-                        setQuery(event.target.value);
-                      }}
-                      placeholder={selected?.name ?? (side === "from" ? "Cari halte asal..." : "Cari halte tujuan...")}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder={side === "from" ? "Cari halte asal..." : "Cari halte tujuan..."}
                       aria-label={side === "from" ? "Cari halte asal" : "Cari halte tujuan"}
                       className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/50"
                     />
