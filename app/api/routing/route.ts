@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid city." }, { status: 400 });
   }
   const walkingRadiusM = parsePositive(search.get("walkingRadius"), 500, 2000);
-  const maxWalkingMeters = parsePositive(search.get("maxWalking"), 500, 3000);
+  const maxWalkingMeters = parsePositive(search.get("maxWalking"), 300, 3000);
   if (walkingRadiusM === null || maxWalkingMeters === null) {
     return NextResponse.json({ error: "walkingRadius and maxWalking must be numbers" }, { status: 400 });
   }
