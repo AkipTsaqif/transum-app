@@ -32,12 +32,15 @@ export function parseLiveScope(
   return { routeId: null, bounds: [west, south, east, north] };
 }
 export const liveScopeQuery = (scope: LiveScope): string =>
-  scope.routeId !== null
+  scope.routeIds?.length
+    ? [...new Set(scope.routeIds)].sort().map((route) => `route=${encodeURIComponent(route)}`).join("&")
+    : scope.routeId !== null
     ? `route=${encodeURIComponent(scope.routeId)}`
     : scope.bounds
       ? `bbox=${scope.bounds.join(",")}`
       : "";
 export function vehicleInScope(v: LiveVehicle, scope: LiveScope): boolean {
+  if (scope.routeIds?.length) return scope.routeIds.includes(v.routeId);
   if (scope.routeId !== null) return v.routeId === scope.routeId;
   if (!scope.bounds) return false;
   const [w, s, e, n] = scope.bounds;
