@@ -11,7 +11,11 @@ import { trimJourneyLegs } from "@/utils/routing-trim";
  * station search/resolve endpoints, so no address or coordinate geocoder is
  * hidden inside this endpoint.
  */
-export const revalidate = 3600;
+// Routing depends on the baked graph and must not keep an old journey after
+// a feed sync or a graph-rule change. The in-process graph is already cached
+// by lib/gtfs; the HTTP response stays request-time and uses a short browser
+// cache for repeated identical searches.
+export const dynamic = "force-dynamic";
 
 const parsePositive = (raw: string | null, fallback: number, max: number) => {
   if (raw === null) return fallback;
@@ -78,7 +82,7 @@ export async function GET(request: Request) {
       trimmed.leg.geometry = trimmed.geometry;
     }
     return NextResponse.json(journey, {
-      headers: { "Cache-Control": "public, max-age=300, stale-while-revalidate=3600" },
+      headers: { "Cache-Control": "private, max-age=30" },
     });
   } catch (error) {
     console.error("Routing failed:", error);
