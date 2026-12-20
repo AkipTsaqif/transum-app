@@ -162,7 +162,7 @@ export function RoutingPanel({
               key={side}
               type="button"
               onClick={() => { setActive(side); setQuery(""); setHits([]); }}
-              className={`flex w-full items-center gap-2 border px-3 py-2 text-left text-xs transition-colors ${active === side ? "border-white/60 bg-white/15" : "border-white/15 bg-white/5 hover:bg-white/10"}`}
+              className={`flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-xs transition-colors ${active === side ? "border-white/60 bg-white/15" : "border-white/15 bg-white/5 hover:bg-white/10"}`}
               aria-label={side === "from" ? "Pilih asal" : "Pilih tujuan"}
             >
               <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${side === "from" ? "bg-emerald-300" : "bg-rose-300"}`} />
