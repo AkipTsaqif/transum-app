@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { CITY_MODES, isCity } from "@/utils/cities";
 import { findJourney } from "@/utils/routing";
-import { getRoutingGraph, parseMode, type TransitMode } from "@/lib/gtfs";
+import { getRouteDetail, getRoutingGraph, parseMode, type TransitMode } from "@/lib/gtfs";
 
 /**
  * GET /api/routing?fromMode=&fromId=&toMode=&toId=&city=&walkingRadius=
@@ -63,6 +63,20 @@ export async function GET(request: Request) {
     if (!journey) {
       return NextResponse.json({ error: "No transit route found." }, { status: 404 });
     }
+    await Promise.all(
+      journey.legs.map(async (leg) => {
+        if (leg.kind !== "ride") return;
+        const detail = await getRouteDetail(leg.routeId, leg.mode);
+        if (!detail) return;
+        const shapes = new Set<string>();
+        for (const variant of detail.variants) {
+          if (variant.kind === "utama") shapes.add(variant.shape_id);
+        }
+        leg.geometry = [...shapes]
+          .map((shapeId) => detail.geometryByShape[shapeId])
+          .filter((shape): shape is [number, number][] => Boolean(shape?.length));
+      }),
+    );
     return NextResponse.json(journey, {
       headers: { "Cache-Control": "public, max-age=300, stale-while-revalidate=3600" },
     });

@@ -144,6 +144,7 @@ export interface StationDetail {
 
 /** One result from `/api/gtfs/search`. */
 export interface StationSearchHit {
+    id: string;
     name: string;
     lat: number;
     lon: number;

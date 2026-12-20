@@ -273,6 +273,7 @@ export async function searchStations(
     if (idx === -1) continue;
 
     hits.push({
+      id: s.id,
       name: s.name,
       lat: s.lat,
       lon: s.lon,
