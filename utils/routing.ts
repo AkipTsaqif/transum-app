@@ -98,10 +98,14 @@ export interface RoutingOptions {
 const DEFAULT_WALKING_RADIUS_M = 500;
 const TRANSFER_PENALTY = 1_000;
 const WALK_PENALTY = 20;
+const MAX_WALK_EDGES = 2;
 
 const nodeKey = (mode: TransitMode, stopId: string) => `${mode}:${stopId}`;
-const stateKey = (node: string, serviceKey: string | null) =>
-  `${node}|${serviceKey ?? ""}`;
+const stateKey = (
+  node: string,
+  serviceKey: string | null,
+  walkEdges = 0,
+) => `${node}|${serviceKey ?? ""}|w${walkEdges}`;
 const routeKeyOf = (serviceKey: string) => serviceKey.split("#", 1)[0];
 
 /** Metres between two latitude/longitude points. */
@@ -218,6 +222,7 @@ interface QueueEntry {
   state: string;
   node: string;
   serviceKey: string | null;
+  walkEdges: number;
   score: number;
 }
 
@@ -285,14 +290,14 @@ export function findJourney(
     };
   }
 
-  const start = stateKey(fromId, null);
+  const start = stateKey(fromId, null, 0);
   const distances = new Map<string, number>([[start, 0]]);
   const previous = new Map<string, { state: string; edge: Edge }>();
   const states = new Map<string, { node: string; serviceKey: string | null }>([
     [start, { node: fromId, serviceKey: null }],
   ]);
   const queue = new MinHeap();
-  queue.push({ state: start, node: fromId, serviceKey: null, score: 0 });
+  queue.push({ state: start, node: fromId, serviceKey: null, walkEdges: 0, score: 0 });
   let destination: string | null = null;
 
   while (queue.length) {
@@ -322,6 +327,8 @@ export function findJourney(
         continue;
       }
       const nextService = edge.kind === "ride" ? edge.serviceKey : current.serviceKey;
+      const walkEdges = edge.kind === "walk" ? current.walkEdges + 1 : 0;
+      if (edge.kind === "walk" && walkEdges > MAX_WALK_EDGES) continue;
       const transfer =
         edge.kind === "ride" &&
         current.serviceKey !== null &&
@@ -330,7 +337,7 @@ export function findJourney(
         edge.kind === "walk"
           ? WALK_PENALTY + edge.distanceM / 100
           : edge.stopCount + (transfer ? TRANSFER_PENALTY : 0);
-      const nextState = stateKey(edge.to, nextService);
+      const nextState = stateKey(edge.to, nextService, walkEdges);
       const nextDistance = current.score + cost;
       if (nextDistance >= (distances.get(nextState) ?? Infinity)) continue;
       distances.set(nextState, nextDistance);
@@ -340,6 +347,7 @@ export function findJourney(
         state: nextState,
         node: edge.to,
         serviceKey: nextService,
+        walkEdges,
         score: nextDistance,
       });
     }
