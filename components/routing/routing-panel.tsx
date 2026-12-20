@@ -155,21 +155,37 @@ export function RoutingPanel({
         </div>
       </div>
       <div className={`${floating ? "min-h-0 flex-1 overflow-y-auto px-3 pb-3" : ""} space-y-2`}>
-        {(["from", "to"] as const).map((side) => {
-          const selected = side === "from" ? from : to;
-          return (
-            <button
-              key={side}
-              type="button"
-              onClick={() => { setActive(side); setQuery(""); setHits([]); }}
-              className={`flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-xs transition-colors ${active === side ? "border-white/60 bg-white/15" : "border-white/15 bg-white/5 hover:bg-white/10"}`}
-              aria-label={side === "from" ? "Pilih asal" : "Pilih tujuan"}
-            >
-              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${side === "from" ? "bg-emerald-300" : "bg-rose-300"}`} />
-              <span className={selected ? "text-white" : "text-white/50"}>{stopLabel(selected)}</span>
-            </button>
-          );
-        })}
+        <div className="relative rounded-md border border-white/15 bg-white/5 p-1">
+          {(["from", "to"] as const).map((side, index) => {
+            const selected = side === "from" ? from : to;
+            return (
+              <div key={side} className="relative flex items-center">
+                <button
+                  type="button"
+                  onClick={() => { setActive(side); setQuery(""); setHits([]); }}
+                  className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-2 text-left text-xs transition-colors ${active === side ? "bg-white/15" : "hover:bg-white/10"}`}
+                  aria-label={side === "from" ? "Pilih asal" : "Pilih tujuan"}
+                >
+                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${side === "from" ? "bg-emerald-300" : "bg-rose-300"}`} />
+                  <span className={`min-w-0 truncate ${selected ? "text-white" : "text-white/50"}`}>{stopLabel(selected)}</span>
+                </button>
+                {index === 0 && (
+                  <div className="absolute inset-x-2 bottom-0 border-b border-white/10" />
+                )}
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            onClick={swap}
+            disabled={!from && !to}
+            className="absolute right-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-jakarta text-white/70 shadow-sm transition-colors hover:bg-white/15 hover:text-white disabled:opacity-40"
+            aria-label="Tukar asal dan tujuan"
+            title="Tukar asal dan tujuan"
+          >
+            <ArrowUpDown className="h-3.5 w-3.5" />
+          </button>
+        </div>
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
