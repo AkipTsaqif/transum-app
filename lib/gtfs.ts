@@ -461,7 +461,15 @@ export async function getRoutingGraph(
           }
           stopNodes.set(stop.stop_id, nodeId);
         }
-        lines.push({ mode, summary, variants: detail.variants, stopNodes });
+        // Routing uses the published trunk patterns by default. Diversions,
+        // short turns and loops remain available to the route-detail UI but
+        // must not make the journey engine choose surprising paths.
+        lines.push({
+          mode,
+          summary,
+          variants: detail.variants.filter((variant) => variant.kind === "utama"),
+          stopNodes,
+        });
       }
     }
 
