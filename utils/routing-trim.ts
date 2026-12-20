@@ -8,8 +8,8 @@ export interface TrimmedRide {
   geometry: [number, number][][];
 }
 
-const projectProgress = (shape: readonly LngLat[], point: LngLat) => {
-  let best = { distance: Infinity, progress: 0 };
+const projectProgressCandidates = (shape: readonly LngLat[], point: LngLat) => {
+  const candidates: { distance: number; progress: number }[] = [];
   let travelled = 0;
   for (let index = 0; index + 1 < shape.length; index += 1) {
     const a = shape[index];
@@ -29,13 +29,14 @@ const projectProgress = (shape: readonly LngLat[], point: LngLat) => {
     ];
     const distance = metresBetween(projected, point);
     const segmentLength = metresBetween(a, b);
-    if (distance < best.distance) {
-      best = { distance, progress: travelled + segmentLength * t };
-    }
+    candidates.push({ distance, progress: travelled + segmentLength * t });
     travelled += segmentLength;
   }
-  return best;
+  return candidates.sort((a, b) => a.distance - b.distance);
 };
+
+const projectProgress = (shape: readonly LngLat[], point: LngLat) =>
+  projectProgressCandidates(shape, point)[0] ?? { distance: Infinity, progress: 0 };
 
 /** Return only the shape portion between two journey stops. */
 export function trimShape(
@@ -50,23 +51,44 @@ export function trimShape(
   const reversed = start.progress > end.progress;
   const low = reversed ? end : start;
   const high = reversed ? start : end;
-  const points: [number, number][] = [
-    pointAtProgress(shape, low.progress),
-  ];
+  const unique = sliceProgress(shape, low.progress, high.progress);
+  return reversed ? unique.reverse() : unique;
+}
+
+export function trimShapeInTravelOrder(
+  shape: readonly LngLat[],
+  from: LngLat,
+  to: LngLat,
+): [number, number][] {
+  const starts = projectProgressCandidates(shape, from).filter((candidate) => candidate.distance <= 250);
+  const ends = projectProgressCandidates(shape, to).filter((candidate) => candidate.distance <= 250);
+  let pair: { start: number; end: number } | null = null;
+  for (const start of starts) {
+    for (const end of ends) {
+      if (end.progress <= start.progress) continue;
+      if (!pair || end.progress - start.progress < pair.end - pair.start) {
+        pair = { start: start.progress, end: end.progress };
+      }
+    }
+  }
+  if (!pair) return trimShape(shape, from, to);
+  return sliceProgress(shape, pair.start, pair.end);
+}
+
+function sliceProgress(
+  shape: readonly LngLat[],
+  startProgress: number,
+  endProgress: number,
+): [number, number][] {
+  const points: [number, number][] = [pointAtProgress(shape, startProgress)];
   let travelled = 0;
   for (let index = 0; index + 1 < shape.length; index += 1) {
     const segmentLength = metresBetween(shape[index], shape[index + 1]);
     travelled += segmentLength;
-    if (travelled > low.progress && travelled < high.progress) {
-      points.push(shape[index]);
-    }
+    if (travelled > startProgress && travelled < endProgress) points.push(shape[index]);
   }
-  points.push(pointAtProgress(shape, high.progress));
-  const unique = points.filter(
-    (point, index) =>
-      index === 0 || metresBetween(point, points[index - 1]) > 0.05,
-  );
-  return reversed ? unique.reverse() : unique;
+  points.push(pointAtProgress(shape, endProgress));
+  return points.filter((point, index) => index === 0 || metresBetween(point, points[index - 1]) > 0.05);
 }
 
 function pointAtProgress(shape: readonly LngLat[], target: number): [number, number] {
@@ -103,7 +125,7 @@ export function trimJourneyLegs(
       .map((shapeId) => detail.geometryByShape[shapeId])
       .map((shape) =>
         shape
-          ? trimShape(
+          ? trimShapeInTravelOrder(
               shape,
               [from.lon, from.lat],
               [to.lon, to.lat],

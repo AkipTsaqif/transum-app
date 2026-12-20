@@ -67,6 +67,24 @@ test("routing graph keeps only primary route variants", async () => {
   assert.ok(routeEdges.every((edge) => edge.kind === "ride" && primaryTrips.has(edge.variantTripId)));
 });
 
+test("primary 2A geometry stops at the first Grogol call", async () => {
+  const { getRoutingGraph, getRouteDetail, searchStations } = await import("../lib/gtfs");
+  const { trimJourneyLegs } = await import("./routing-trim");
+  const from = (await searchStations("Kayu Jati", 20, "gtfs")).find((hit) => hit.name === "Kayu Jati")!;
+  const to = (await searchStations("Grogol Reformasi", 20, "gtfs")).find((hit) => hit.name === "Grogol Reformasi")!;
+  const graph = await getRoutingGraph(["gtfs"], 500);
+  const journey = findJourney(graph, `gtfs:${from.id}`, `gtfs:${to.id}`, { walkingRadiusM: 500 });
+  assert.ok(journey);
+  const details = new Map([
+    ["gtfs:4", (await getRouteDetail("4", "gtfs"))!],
+    ["gtfs:2A", (await getRouteDetail("2A", "gtfs"))!],
+  ]);
+  const route2a = trimJourneyLegs(journey.legs, details).find((item) => item.leg.routeId === "2A");
+  assert.ok(route2a);
+  assert.equal(route2a.stops.at(-1)?.name, "Grogol");
+  assert.ok(Math.min(...route2a.geometry[0].map(([lon]) => lon)) > 106.78);
+});
+
 test("graph keeps mode-qualified nodes separate when route ids overlap", () => {
   const station = (mode: TransitMode, id: string): RoutingStation => ({
     id: `${mode}:${id}`,
