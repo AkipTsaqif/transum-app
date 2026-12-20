@@ -64,6 +64,15 @@ test("a vehicle belongs to a corridor scope by route and to a viewport scope onl
   // No scope is never an implicit whole-fleet query.
   assert.equal(vehicleInScope(inside, { routeId: null, bounds: null }), false);
 });
+test("route lists query and filter multiple journey routes", () => {
+  const scope = { routeId: null, routeIds: ["7", "4"], bounds: null } as const;
+  assert.equal(liveScopeQuery(scope), "route=4&route=7");
+  const vehicle = (routeId: string) => ({ routeId, latitude: -6.2, longitude: 106.8 }) as LiveVehicle;
+  assert.equal(vehicleInScope(vehicle("4"), scope), true);
+  assert.equal(vehicleInScope(vehicle("7"), scope), true);
+  assert.equal(vehicleInScope(vehicle("1"), scope), false);
+});
+
 test("route query encodes exact identifiers and an absent scope is not a fleet request", () => {
   assert.equal(
     liveScopeQuery({ routeId: "JAK.01", bounds: null }),

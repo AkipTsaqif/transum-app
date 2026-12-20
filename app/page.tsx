@@ -156,12 +156,6 @@ export default function Index() {
     id: string;
   } | null>(null);
   const liveEnabled = liveAvailable && liveEligible && liveVisible;
-  const live = useTransjakartaLive({ routeId: liveRouteId, bounds: liveRouteId ? null : liveBounds }, liveEnabled);
-  const selectedBus = live.vehicles.find((v) => v.id === pickedBus?.id && v.routeId === pickedBus.routeId);
-  const pickBus = (id: string) => {
-    const bus = live.vehicles.find((v) => v.id === id);
-    if (bus) setPickedBus({ routeId: bus.routeId, id });
-  };
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
@@ -230,10 +224,47 @@ export default function Index() {
   const [routingOpen, setRoutingOpen] = useState(false);
   const [routeFitRequest, setRouteFitRequest] = useState(0);
   const activeJourney = routingOpen && !station ? journey : null;
+  const journeyLiveRouteIds = useMemo(
+    () =>
+      journey
+        ? [...new Set(
+            journey.legs
+              .filter((leg): leg is Extract<Journey["legs"][number], { kind: "ride" }> => leg.kind === "ride" && leg.mode === "gtfs")
+              .map((leg) => leg.routeId),
+          )]
+        : [],
+    [journey],
+  );
   const closeRouting = useCallback(() => {
     setRoutingOpen(false);
     setJourney(null);
   }, []);
+  const liveJourneyRoutes = routingOpen && !station && journey ? journeyLiveRouteIds : [];
+  const live = useTransjakartaLive(
+    {
+      routeId: liveJourneyRoutes.length === 1 ? liveJourneyRoutes[0] : liveRouteId,
+      routeIds: liveJourneyRoutes.length > 1 ? liveJourneyRoutes : undefined,
+      bounds: liveJourneyRoutes.length || liveRouteId ? null : liveBounds,
+    },
+    liveEnabled,
+  );
+  const journeyLiveVehicles = useMemo(
+    () => journeyLiveRouteIds.length
+      ? live.vehicles.filter((vehicle) => journeyLiveRouteIds.includes(vehicle.routeId))
+      : live.vehicles,
+    [journeyLiveRouteIds, live.vehicles],
+  );
+  const journeyLiveAges = useMemo(() => {
+    if (!journeyLiveRouteIds.length) return live.ages;
+    return Object.fromEntries(
+      Object.entries(live.ages).filter(([id]) => live.vehicles.some((vehicle) => vehicle.id === id && journeyLiveRouteIds.includes(vehicle.routeId))),
+    );
+  }, [journeyLiveRouteIds, live.ages, live.vehicles]);
+  const selectedBus = journeyLiveVehicles.find((v) => v.id === pickedBus?.id && v.routeId === pickedBus.routeId);
+  const pickBus = (id: string) => {
+    const bus = journeyLiveVehicles.find((v) => v.id === id);
+    if (bus) setPickedBus({ routeId: bus.routeId, id });
+  };
   // Other operators calling at the SAME platforms, not a walk away.
   const [samePlace, setSamePlace] = useState<SamePlaceService[]>([]);
   // True once "tampilkan rute" has been pressed: the sidebar panel and the
@@ -1350,8 +1381,8 @@ export default function Index() {
           <LiveControl
             enabled={liveEnabled}
             status={live.status}
-            vehicles={live.vehicles}
-            ages={live.ages}
+            vehicles={journeyLiveVehicles}
+            ages={journeyLiveAges}
             onPick={pickBus}
             onToggle={() => {
               setLiveVisible((visible) => !visible);
@@ -1649,9 +1680,9 @@ export default function Index() {
         )}
         <MainMapComponent
           onLiveViewportChange={setLiveBounds}
-          liveVehicles={live.vehicles}
-          liveAges={live.ages}
-          liveSelectedRouteId={liveRouteId}
+          liveVehicles={journeyLiveVehicles}
+          liveAges={journeyLiveAges}
+          liveSelectedRouteId={liveJourneyRoutes.length === 1 ? liveJourneyRoutes[0] : liveRouteId}
           liveSelectedDetail={liveRouteId ? detail : null}
           onLiveVehicleClick={pickBus}
           layers={activeJourney ? routingLayers : layers}

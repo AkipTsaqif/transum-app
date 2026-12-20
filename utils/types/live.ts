@@ -11,6 +11,7 @@ export type LiveBounds = [
 ];
 export interface LiveScope {
   routeId: string | null;
+  routeIds?: readonly string[];
   bounds: LiveBounds | null;
 }
 export interface LiveRouteStyle {
