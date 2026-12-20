@@ -26,6 +26,8 @@ type RideEdge = {
   routeKey: string;
   routeId: string;
   mode: TransitMode;
+  /** Route variant identity; a journey stays on one variant while riding. */
+  serviceKey: string;
   variantTripId: string;
   shapeId: string;
   stopCount: 1;
@@ -98,8 +100,9 @@ const TRANSFER_PENALTY = 1_000;
 const WALK_PENALTY = 20;
 
 const nodeKey = (mode: TransitMode, stopId: string) => `${mode}:${stopId}`;
-const stateKey = (node: string, routeKey: string | null) =>
-  `${node}|${routeKey ?? ""}`;
+const stateKey = (node: string, serviceKey: string | null) =>
+  `${node}|${serviceKey ?? ""}`;
+const routeKeyOf = (serviceKey: string) => serviceKey.split("#", 1)[0];
 
 /** Metres between two latitude/longitude points. */
 function haversine(
@@ -163,6 +166,7 @@ export function buildRoutingGraph(
           routeKey,
           routeId: line.summary.route_id,
           mode: line.mode,
+          serviceKey: `${routeKey}#${variant.trip_id}`,
           variantTripId: variant.trip_id,
           shapeId: variant.shape_id,
           stopCount: 1,
@@ -213,7 +217,7 @@ export function buildRoutingGraph(
 interface QueueEntry {
   state: string;
   node: string;
-  routeKey: string | null;
+  serviceKey: string | null;
   score: number;
 }
 
@@ -284,11 +288,11 @@ export function findJourney(
   const start = stateKey(fromId, null);
   const distances = new Map<string, number>([[start, 0]]);
   const previous = new Map<string, { state: string; edge: Edge }>();
-  const states = new Map<string, { node: string; routeKey: string | null }>([
-    [start, { node: fromId, routeKey: null }],
+  const states = new Map<string, { node: string; serviceKey: string | null }>([
+    [start, { node: fromId, serviceKey: null }],
   ]);
   const queue = new MinHeap();
-  queue.push({ state: start, node: fromId, routeKey: null, score: 0 });
+  queue.push({ state: start, node: fromId, serviceKey: null, score: 0 });
   let destination: string | null = null;
 
   while (queue.length) {
@@ -306,25 +310,36 @@ export function findJourney(
       ) {
         continue;
       }
-      const nextRoute = edge.kind === "ride" ? edge.routeKey : current.routeKey;
+      if (
+        edge.kind === "ride" &&
+        current.serviceKey !== null &&
+        edge.serviceKey !== current.serviceKey &&
+        routeKeyOf(current.serviceKey) === edge.routeKey
+      ) {
+        // Do not splice two route variants into one ride. A passenger can
+        // change to another service at a stop, but cannot silently switch a
+        // route's direction/pattern while remaining on the same vehicle.
+        continue;
+      }
+      const nextService = edge.kind === "ride" ? edge.serviceKey : current.serviceKey;
       const transfer =
         edge.kind === "ride" &&
-        current.routeKey !== null &&
-        current.routeKey !== edge.routeKey;
+        current.serviceKey !== null &&
+        routeKeyOf(current.serviceKey) !== edge.routeKey;
       const cost =
         edge.kind === "walk"
           ? WALK_PENALTY + edge.distanceM / 100
           : edge.stopCount + (transfer ? TRANSFER_PENALTY : 0);
-      const nextState = stateKey(edge.to, nextRoute);
+      const nextState = stateKey(edge.to, nextService);
       const nextDistance = current.score + cost;
       if (nextDistance >= (distances.get(nextState) ?? Infinity)) continue;
       distances.set(nextState, nextDistance);
-      states.set(nextState, { node: edge.to, routeKey: nextRoute });
+      states.set(nextState, { node: edge.to, serviceKey: nextService });
       previous.set(nextState, { state: current.state, edge });
       queue.push({
         state: nextState,
         node: edge.to,
-        routeKey: nextRoute,
+        serviceKey: nextService,
         score: nextDistance,
       });
     }
@@ -369,14 +384,11 @@ export function findJourney(
     rideMinutes += step.edge.mode === "gtfs" || step.edge.mode.startsWith("bdg-") ? 2.5 : 3;
     if (
       previousLeg?.kind === "ride" &&
-      previousLeg.routeId === step.edge.routeId &&
+      previousLeg.variantTripId === step.edge.variantTripId &&
       previousLeg.mode === step.edge.mode
     ) {
       previousLeg.stops.push(to);
       previousLeg.durationMinutes = (previousLeg.durationMinutes ?? 0) + (step.edge.mode === "gtfs" || step.edge.mode.startsWith("bdg-") ? 2.5 : 3);
-      if (previousLeg.variantTripId !== step.edge.variantTripId) {
-        previousLeg.variantTripId = step.edge.variantTripId;
-      }
       if (!previousLeg.shapeIds?.includes(step.edge.shapeId)) {
         previousLeg.shapeIds = [...(previousLeg.shapeIds ?? []), step.edge.shapeId];
       }

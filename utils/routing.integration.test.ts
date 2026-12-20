@@ -48,7 +48,7 @@ test("the baked Transjakarta graph routes between real route-1 stops", () => {
   assert.ok(ride);
   assert.equal(ride.routeId, "1");
   assert.ok(ride.variantTripId);
-  assert.deepEqual(ride.shapeIds, [ride.shapeIds?.[0]]);
+  assert.equal(ride.shapeIds?.length, 1);
   assert.ok(journey.rideStops > 1);
   assert.ok(journey.durationMinutes > 0);
 });
