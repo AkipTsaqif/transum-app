@@ -435,13 +435,10 @@ export async function getRoutingGraph(
           let best: StationIndexEntry | undefined;
           let bestDistance = Infinity;
           for (const candidate of candidates) {
-            const distance =
-              candidate.name === stop.stop_name
-                ? 0
-                : routingDistance(candidate, {
-                    lat: stop.stop_lat,
-                    lon: stop.stop_lon,
-                  });
+            const distance = routingDistance(candidate, {
+              lat: stop.stop_lat,
+              lon: stop.stop_lon,
+            });
             if (distance < bestDistance) {
               best = candidate;
               bestDistance = distance;
