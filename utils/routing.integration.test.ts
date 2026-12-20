@@ -53,6 +53,20 @@ test("the baked Transjakarta graph routes between real route-1 stops", () => {
   assert.ok(journey.durationMinutes > 0);
 });
 
+test("routing graph keeps only primary route variants", async () => {
+  const { getRoutingGraph, getRouteDetail } = await import("../lib/gtfs");
+  const detail = (await getRouteDetail("1", "gtfs"))!;
+  const primaryTrips = new Set(
+    detail.variants.filter((variant) => variant.kind === "utama").map((variant) => variant.trip_id),
+  );
+  const graph = await getRoutingGraph(["gtfs"], 1);
+  const routeEdges = [...graph.edges.values()].flat().filter(
+    (edge) => edge.kind === "ride" && edge.routeId === "1",
+  );
+  assert.ok(routeEdges.length > 0);
+  assert.ok(routeEdges.every((edge) => edge.kind === "ride" && primaryTrips.has(edge.variantTripId)));
+});
+
 test("graph keeps mode-qualified nodes separate when route ids overlap", () => {
   const station = (mode: TransitMode, id: string): RoutingStation => ({
     id: `${mode}:${id}`,
