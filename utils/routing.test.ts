@@ -176,7 +176,7 @@ test("consecutive walking edges become one walking leg", () => {
     [],
     { walkingRadiusM: 500 },
   );
-  const journey = findJourney(graph, "gtfs:A", "gtfs:C", { walkingRadiusM: 500 });
+  const journey = findJourney(graph, "gtfs:A", "gtfs:C", { walkingRadiusM: 500, maxWalkingMeters: 1000 });
   assert.ok(journey);
   assert.equal(journey.legs.length, 1);
   assert.equal(journey.legs[0].kind, "walk");
