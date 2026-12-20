@@ -94,6 +94,20 @@ test("primary 2A geometry stops at the first Grogol call", async () => {
   assert.ok(Math.min(...route2a.geometry[0].map(([lon]) => lon)) > 106.78);
 });
 
+test("Kayu Jati to Puri Beta 2 does not detour via Cibubur", async () => {
+  const { searchStations } = await import("../lib/gtfs");
+  const from = (await searchStations("Kayu Jati", 20, "gtfs")).find((hit) => hit.name === "Kayu Jati");
+  const to = (await searchStations("Puri Beta 2", 20, "gtfs")).find((hit) => hit.name === "Puri Beta 2");
+  assert.ok(from && to);
+  const graph = await getRoutingGraph(["gtfs"], 500);
+  const journey = findJourney(graph, `gtfs:${from.id}`, `gtfs:${to.id}`);
+  assert.ok(journey);
+  const rides = journey.legs.filter((leg) => leg.kind === "ride");
+  assert.deepEqual(rides.map((leg) => leg.routeId), ["4K", "L13E"]);
+  assert.equal(rides[0].stops.at(-1)?.name, "Tegal Mampang");
+  assert.equal(rides[1].stops[0].name, "Tegal Mampang");
+});
+
 test("graph keeps mode-qualified nodes separate when route ids overlap", () => {
   const station = (mode: TransitMode, id: string): RoutingStation => ({
     id: `${mode}:${id}`,
