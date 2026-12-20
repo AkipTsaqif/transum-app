@@ -54,6 +54,8 @@ export interface RideLeg {
   routeLongName: string;
   color: string;
   stops: JourneyStop[];
+  /** Optional route geometry attached by the API response layer. */
+  geometry?: [number, number][][];
 }
 
 export interface WalkLeg {
