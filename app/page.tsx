@@ -228,6 +228,12 @@ export default function Index() {
   const [connections, setConnections] = useState<NearbyConnection[]>([]);
   const [journey, setJourney] = useState<Journey | null>(null);
   const [routingOpen, setRoutingOpen] = useState(false);
+  const [routeFitRequest, setRouteFitRequest] = useState(0);
+  const activeJourney = routingOpen && !station ? journey : null;
+  const closeRouting = useCallback(() => {
+    setRoutingOpen(false);
+    setJourney(null);
+  }, []);
   // Other operators calling at the SAME platforms, not a walk away.
   const [samePlace, setSamePlace] = useState<SamePlaceService[]>([]);
   // True once "tampilkan rute" has been pressed: the sidebar panel and the
@@ -257,7 +263,7 @@ export default function Index() {
     ? (splitRouteKey(hoverKey)?.mode ?? null)
     : null;
 
-  const cardShown = isWide && !station && !!detail;
+  const cardShown = isWide && !station && !!detail && !routingOpen;
   // What the card will measure once rendered -- w-96 when the route gets
   // the two-direction diagram, else w-72. fitBounds runs in the same commit
   // the route arrives in, before the card's ResizeObserver can report, so
@@ -309,7 +315,7 @@ export default function Index() {
       setStation(null);
       setStationMode(null);
       setConnections([]);
-      setJourney(null);
+      closeRouting();
       setStationAnchor(null);
       setStationRoutes([]);
       setStationError(null);
@@ -326,7 +332,7 @@ export default function Index() {
       setOverviewFitRequest((n) => n + 1);
       setView(next);
     },
-    [view],
+    [view, closeRouting],
   );
 
   /** The datasets the current view draws from: one, or all of them. */
@@ -797,12 +803,20 @@ export default function Index() {
    */
   const openRoute = useCallback(
     (operator: TransitMode, routeId: string) => {
+      closeRouting();
       if (!viewModes.includes(operator)) setView(operator);
       clearStation();
       setPickedBus(null);
-      setSelectedKey(routeKey(operator, routeId));
+      const key = routeKey(operator, routeId);
+      if (key !== selectedKey) {
+        abortRef.current?.abort();
+        setDetail(null);
+      } else if (routingOpen) {
+        setRouteFitRequest((n) => n + 1);
+      }
+      setSelectedKey(key);
     },
-    [viewModes, clearStation],
+    [viewModes, clearStation, closeRouting, routingOpen, selectedKey],
   );
 
   /**
@@ -1348,7 +1362,13 @@ export default function Index() {
         <RoutingPanel
           modes={viewModes}
           onJourney={setJourney}
-          onOpen={() => setRoutingOpen(true)}
+          onOpen={() => {
+            clearStation();
+            setHoverKey(null);
+            setFocusStop(null);
+            setPickedBus(null);
+            setRoutingOpen(true);
+          }}
         />
         <div className="flex w-full grow flex-col overflow-hidden">
           <div className="px-4 pb-3 md:p-4">
@@ -1451,7 +1471,7 @@ export default function Index() {
                 </div>
               )}
 
-            {!isWide && !station && detail && (
+            {!isWide && !station && detail && !routingOpen && (
               <div className="-mr-4 -ml-4 mb-3 border-b border-white/10 pb-2">
                 <VariantPanel
                   detail={detail}
@@ -1500,12 +1520,12 @@ export default function Index() {
                               "hover:bg-white/10"
                         }`}
                         onClick={() => {
-                          clearStation();
-                          setPickedBus(null);
-                          setSelectedKey(isSelected ? null : key);
-                          // Give the map room once a route is
-                          // picked; no-op on desktop.
-                          if (!isSelected) setSheetOpen(false);
+                          if (isSelected && !routingOpen) {
+                            clearSelection();
+                            return;
+                          }
+                          openRoute(routeMode, r.route_id);
+                          setSheetOpen(false);
                         }}
                       >
                         <div
@@ -1559,7 +1579,11 @@ export default function Index() {
               modes={viewModes}
               onJourney={setJourney}
               floating
-              onClose={() => setRoutingOpen(false)}
+              onClose={() => {
+                closeRouting();
+                if (selectedKey) setRouteFitRequest((n) => n + 1);
+                else setOverviewFitRequest((n) => n + 1);
+              }}
             />
           </div>
         )}
@@ -1630,8 +1654,9 @@ export default function Index() {
           liveSelectedRouteId={liveRouteId}
           liveSelectedDetail={liveRouteId ? detail : null}
           onLiveVehicleClick={pickBus}
-          layers={routingLayers.length ? routingLayers : layers}
-          previewLayer={previewLayer}
+          layers={activeJourney ? routingLayers : layers}
+          routeFitRequest={routeFitRequest}
+          previewLayer={activeJourney ? null : previewLayer}
           connections={connections}
           leftInset={
             // The larger of the two: the measurement lags a
@@ -1653,7 +1678,7 @@ export default function Index() {
           // Keyed on the hover itself, not on the loaded preview:
           // the route takes a moment to arrive and the network
           // must already be gone, or it flashes back in between.
-          hideOverview={!!hoverRouteId && !stationExpanded}
+          hideOverview={!!activeJourney || (!!hoverRouteId && !stationExpanded)}
           // The all view follows the rail display rules (station floor,
           // interchanges, the airport marker); `allModes` switches the overview
           // to bus-faint / rail-bold styling.
@@ -1661,12 +1686,12 @@ export default function Index() {
             isAll ? (view === "all" ? "krl" : "bdg-kci") : (view as TransitMode)
           }
           allModes={isAll}
-          forcePins={previewEnds.length > 0}
-          routeStops={routingStops.length ? routingStops : pinStops}
+          forcePins={activeJourney ? routingStops.length > 0 : previewEnds.length > 0}
+          routeStops={activeJourney ? routingStops : pinStops}
           overview={overview}
           overviewFitRequest={overviewFitRequest}
           allStops={allStops}
-          showAllStops={showAllStops}
+          showAllStops={!activeJourney && showAllStops}
           onStationClick={handleStationClick}
           onNeedAllStops={loadAllStops}
           // A MapLibre popup is anchored to a point and cannot be kept inside

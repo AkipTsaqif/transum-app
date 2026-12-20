@@ -313,6 +313,8 @@ interface MainMapComponentProps {
   overview?: ShapeCollection | null;
   /** Incremented only when the user switches transit modes. */
   overviewFitRequest?: number;
+  /** Explicitly refocus the selected route, even if its bounds did not change. */
+  routeFitRequest?: number;
   /** Every station as points; GPU-rendered above `allStopsZoom`. */
   allStops?: FeatureCollection | null;
   /**
@@ -701,6 +703,7 @@ const MainMapComponent = ({
   routeStops,
   overview,
   overviewFitRequest = 0,
+  routeFitRequest = 0,
   allStops,
   showAllStops = true,
   activeStop,
@@ -1339,8 +1342,8 @@ const MainMapComponent = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusKey, stopFocusRequest]);
 
-  // Frame the selected route. Depends on `bounds` (not `geometry`) so
-  // re-selecting a route with identical extent does not re-animate.
+  // Frame the selected route when its bounds change or when leaving journey
+  // search explicitly asks to restore the underlying route's framing.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !bounds) return;
@@ -1357,7 +1360,7 @@ const MainMapComponent = ({
     // leftInset is read, not reacted to: the card resizing must not
     // re-frame a route the user has since panned away from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bounds]);
+  }, [bounds, routeFitRequest]);
 
   // A stop picked from the route card: centre it, raising the zoom to the
   // stop level only if further out. The visible map's centre is offset by
